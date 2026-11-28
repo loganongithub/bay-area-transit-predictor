@@ -40,3 +40,17 @@ One line per decision: what was chosen, over what, and why.
 - 2026-11-22 Inspector uses Google's official `gtfs-realtime-bindings` instead of a hand-written decoder: the schema is standard and maintained; hand-decoding protobuf adds bugs and no insight.
 - 2026-11-22 Analysis dependencies are pinned in requirements.txt, and the logger stays stdlib-only: a library upgrade on the server can never break data collection.
 - 2026-11-22 Inspector prints Bay Area local time, while files are stored in UTC: humans reason about "the 8:15 bus"; storage avoids daylight-saving ambiguity.
+
+## Phase 1: ground truth
+
+- 2026-11-27 Arrival = the bus reaching r meters before the stop, measured along the route (not a circle around the stop): a circle fires for buses on parallel or cross streets; distance along the route compares directly with stop_times.shape_dist_traveled.
+- 2026-11-27 Arrival is never taken from the feed's own signals (stop dropping out of trip updates, STOPPED_AT): those come from the predictor being scored, so its errors would grade themselves as zero.
+- 2026-11-27 Ping time = position_timestamp, not when we received it: fixes are a median of 25 s old on arrival.
+- 2026-11-27 Snapping uses a flat local (equirectangular) projection per shape: under 1 m of error at route scale, far below GPS noise, and it allows plain 2-D vector math.
+- 2026-11-27 project() takes an optional min/max distance window: shapes that pass the same street twice need to know roughly where the bus was to snap to the right pass.
+- 2026-11-27 Arrival radius R = 25 m along the route: about GPS error; bigger would shift every arrival early by R / speed.
+- 2026-11-27 Pings over 50 m from the shape are off route and ignored: in the data these are buses driving to the first stop or labelled with the wrong trip.
+- 2026-11-27 No arrival is recorded when the bracketing pings are over 90 s apart: a missing value is better than a guessed one, since every score depends on it.
+- 2026-11-27 The tracked position never moves backwards along the route: buses don't reverse, so backward steps are jitter.
+- 2026-11-27 A vehicle-trip whose median arrival is over 60 min off schedule is flagged as a stale trip label and not scored: the feed sometimes keeps a trip on a bus hours after it ran (a 3:16 pm trip seen at 12:17 am); judging the whole trip means one very late stop can't trigger it.
+- 2026-11-27 Scheduled times are converted with the GTFS rule "noon minus 12 h" in absolute seconds: Python's aware-datetime subtraction is wall-clock and is off by an hour on DST change days.

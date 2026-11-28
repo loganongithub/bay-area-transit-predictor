@@ -56,7 +56,42 @@ system against itself.
 
 ## 3. Method
 
-_(After 1 and 2.)_
+Code: `groundtruth/shapes.py` (snapping) and `groundtruth/arrivals.py`
+(inference). Each vehicle on each trip is handled separately.
+
+1. **Snap** each ping to the trip's shape, giving meters along the route.
+   - Time comes from `position_timestamp`, not from when we received the ping.
+   - Search only between `R − 30 m` and `R + 30 m/s × elapsed + 25 m`, where
+     `R` is where the bus was on the previous ping. Routes that use the same
+     street twice would otherwise snap to the wrong pass.
+2. **Drop off-route pings:** anything more than 50 m from the shape. These are
+   buses driving to the first stop, detouring, or carrying the wrong trip
+   label.
+3. **No going backwards.** A bus doesn't reverse along its route, so small
+   backward steps are GPS jitter and the position is held where it was.
+4. **Find the crossing.** For each stop, take the last ping before
+   `stop_distance − 25 m` and the first ping at or after it, and interpolate
+   the time assuming steady speed between them.
+   - A bus waiting at a red light before the stop is handled naturally: the
+     "before" ping is the last one at the light, not the first.
+5. **Refuse to guess** (no arrival time recorded) when:
+   - the two pings are more than 90 s apart
+   - the bus was already past the stop at the first ping we have
+   - the bus never reached the stop in our data
+
+**First run** (overnight 2026-11-27 sample, 189 vehicle-trips):
+
+- 98% of stops that pings bracketed got an arrival time. The rest were gaps
+  over 90 s.
+- Arrival times always increased along each trip.
+- Compared with the schedule: median **82 s late**, 5th–95th percentile
+  −2 to +13 min. That's plausible for real buses.
+- A few arrivals were 1–9 hours off schedule. The cause is AC Transit's
+  feed, not our code: 5 buses were still labeled with a trip scheduled hours
+  earlier (e.g. a 3:16 pm trip seen at 12:17 am). `groundtruth/schedule.py`
+  flags any vehicle-trip whose median arrival is more than 60 min off
+  schedule as `stale_trip_label`, and it isn't scored. After that filter,
+  the median is 77 s late and the 95th percentile is 10 min late.
 
 ## 4. Validation
 

@@ -79,14 +79,54 @@ trips that cross midnight are exactly where this goes wrong.
 be estimated from the pings before and after it. The error depends on how far
 apart those two pings are in time, and on whether the bus stopped in between.
 
-## Realtime feeds (after a full day is pulled)
+## Realtime vehicle positions (`act_vehicles`, first look)
 
-To answer from `data/tables/act_vehicles/<day>.parquet`:
+This sample is **overnight only**: 2026-11-27, 07:42–10:14 UTC (11:42 pm to
+2:14 am Pacific, Thanksgiving night). There are 129 vehicles and 19,698 rows.
+Re-check everything here on a full daytime weekday.
 
-- [ ] How often does a single vehicle's position actually change? Is it every
-      30 s poll, or do some polls repeat the same position?
-- [ ] How far behind is `position_timestamp` from `received_utc` (the age of
-      the GPS fix when we got it)?
-- [ ] What share of vehicle rows have a `trip_id`? What share of those trip
-      IDs are in the static `trips.txt`?
-- [ ] How far are pings from their shape (the GPS noise)?
+- **Trip IDs:** 74% of rows have a `trip_id`, and **100%** of those are in the
+  static `trips.txt`. The other 26% are buses with no assigned trip
+  (deadheading, laid over, or out of service).
+- **Fix age:** the median gap between `position_timestamp` and when we
+  received it is **25 s** (middle half 21–31 s, max 376 s).
+  - So the time of a ping is `position_timestamp`, never `received_utc`.
+  - Using the receive time would make every arrival look ~25 s later than it
+    was.
+- **Update rate:** each vehicle's `position_timestamp` advances about every
+  **30 s** (median 30 s, middle half 26–33 s). About 2% of polls repeat the
+  previous fix.
+- **Distance from the route shape** (each ping snapped onto its trip's shape
+  with `groundtruth/shapes.py`):
+
+  | Percentile | Distance from shape |
+  |---|---|
+  | Median | **0.2 m** |
+  | 90th | 6.5 m |
+  | 95th | 433 m |
+  | 99th | 1.7 km |
+
+  - A median of 0.2 m is far too clean for raw GPS, which is usually off by
+    5–15 m. AC Transit's vehicle system very likely **snaps positions to the
+    route before publishing them** (map-matching). This needs confirming.
+    - If true, a ping's position along the route is already "matched" by
+      their software.
+    - It is still a position measurement, not an arrival conclusion, but it
+      softens the "raw measurement" claim in `docs/ground-truth.md`.
+    - It's another reason the ride-along check matters.
+  - About **7.7% of pings are more than 50 m off their shape.** In examples so
+    far, these are buses not yet on the route: driving to the first stop
+    while already showing the trip, or heading off after the last stop.
+- **Movement along the route between consecutive pings:**
+
+  | Percentile | Step |
+  |---|---|
+  | Median | +128 m |
+  | 95th | +464 m |
+
+  - About 2% of steps go **backwards by more than 20 m**.
+  - In examples, these are buses near the start of a trip, plus a few jumps
+    of 2–3 km backwards on one shape (`shp-239-07`). The likely cause is a
+    shape that passes the same street twice, with the ping snapping to the
+    wrong pass. That's what the `min_dist`/`max_dist` window in `project()`
+    is for.
