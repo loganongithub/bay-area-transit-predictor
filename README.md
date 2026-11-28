@@ -4,8 +4,8 @@ Goal: predict AC Transit (later BART) arrival times more accurately than the
 official real-time predictions, scored with Caltrans' GTFS-RT
 prediction-accuracy definition, and publish a live public scoreboard of both.
 
-Status: **Phase 0 complete** (archiving 24/7 on EC2 → S3). **Phase 1**
-(inferring actual arrival times) in progress.
+Status: **Phase 0 complete** (archiving 24/7 on EC2 → S3). **Phases 1–2**
+(actual arrival times, Caltrans scoring) working on sample data; validating.
 
 ## What's archived
 
@@ -47,6 +47,12 @@ powershell -ExecutionPolicy Bypass -File .\tools\sync.ps1 -Day 2026-11-27 -Feeds
 
 # 4. Check the archive has no gaps
 .venv\Scripts\python tools/coverage.py 2026-11-27
+
+# 5. Infer actual arrivals and score AC Transit's predictions (Caltrans metric)
+.venv\Scripts\python tools/scoreboard.py 2026-11-27
 ```
+
+- `groundtruth/`: actual arrival times from vehicle positions (see `docs/ground-truth.md`)
+- `scoring/`: the Caltrans accuracy band, minute bins, and the timetable baseline
 
 Server health: `powershell -ExecutionPolicy Bypass -File .\deploy\status.ps1 -Bucket logan-transit-raw-2026`

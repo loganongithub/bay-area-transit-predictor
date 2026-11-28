@@ -54,3 +54,12 @@ One line per decision: what was chosen, over what, and why.
 - 2026-11-27 The tracked position never moves backwards along the route: buses don't reverse, so backward steps are jitter.
 - 2026-11-27 A vehicle-trip whose median arrival is over 60 min off schedule is flagged as a stale trip label and not scored: the feed sometimes keeps a trip on a bus hours after it ran (a 3:16 pm trip seen at 12:17 am); judging the whole trip means one very late stop can't trigger it.
 - 2026-11-27 Scheduled times are converted with the GTFS rule "noon minus 12 h" in absolute seconds: Python's aware-datetime subtraction is wall-clock and is off by an hour on DST change days.
+
+## Phase 2: scoring
+
+- 2026-11-27 Accuracy band is Caltrans' exactly (-ln(T+1.3) < actual - predicted < ln(T+1.5), minutes): the headline claim must be comparable to the state's published numbers.
+- 2026-11-27 One-minute bins by minutes before the actual arrival, instead of Caltrans' overlapping 2-minute windows: simpler to state and reproduce; the band, the 30-minute horizon and the >= 2 predictions completeness rule are unchanged.
+- 2026-11-27 A bin's verdict uses its latest prediction: that is what a rider checking at the end of that minute would see.
+- 2026-11-27 A prediction counts once per trip_update_timestamp: polling an unchanged prediction twice is not two predictions.
+- 2026-11-27 Every predictor is scored on exactly the minutes the official feed had a prediction for: comparing on different sets of minutes would not be a fair race.
+- 2026-11-27 The timetable is scored as a baseline predictor: any model that can't beat the schedule is worthless, and it shows how much the official feed adds.
