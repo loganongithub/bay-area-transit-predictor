@@ -63,3 +63,4 @@ One line per decision: what was chosen, over what, and why.
 - 2026-11-27 A prediction counts once per trip_update_timestamp: polling an unchanged prediction twice is not two predictions.
 - 2026-11-27 Every predictor is scored on exactly the minutes the official feed had a prediction for: comparing on different sets of minutes would not be a fair race.
 - 2026-11-27 The timetable is scored as a baseline predictor: any model that can't beat the schedule is worthless, and it shows how much the official feed adds.
+- 2026-11-28 Ground truth is cross-checked against Caltrans' published AC Transit stop metrics (mean error and bus-catch likelihood, weighted by prediction count): an independent party's numbers are the cheapest check that our arrival times aren't systematically shifted.

@@ -95,4 +95,52 @@ Code: `groundtruth/shapes.py` (snapping) and `groundtruth/arrivals.py`
 
 ## 4. Validation
 
-_(The ride-along plan: how ground truth gets checked against times recorded in person.)_
+### Check A: against Caltrans' published AC Transit numbers (done 2026-11-28)
+
+Caltrans publishes stop-level metrics for AC Transit's 511 feed ("Bay Area 511
+AC Trip Updates", Jan 2026 weekdays: 9,566 stop-directions, about 1.04
+billion predictions) at
+`analysis.dds.dot.ca.gov/rt_stop_metrics/name-bay-area-511-ac-trip-updates/`.
+
+The numbers below are averages weighted by prediction count. The stop data
+sits inside the page's map layer; the charts on the page itself failed to
+render.
+
+| Metric | Caltrans (Jan 2026 weekdays) | Ours (2026-11-27 overnight) |
+|---|---|---|
+| Mean prediction error | 1.44 min, bus later than predicted | **1.33 min**, bus later than predicted |
+| "Bus catch likelihood" (bus arrives at or after the predicted time) | 77.2% | **73.7%** |
+| Per-route mean error, routes 72M / 57 / 800 / 1T / 18 / 72 / 76 | 1.57 / 1.39 / 1.45 / 1.17 / 1.46 / 1.56 / 1.65 | 1.21 / 0.81 / 1.87 / 0.53 / 0.84 / 1.87 / 1.23 |
+| Minutes with at least 2 predictions | 99.5% | 84% (not comparable; see below) |
+
+**What this means:** our ground truth agrees with Caltrans' on the direction
+and size of AC Transit's errors. Buses arrive about 1.3–1.4 min after the
+prediction, and a rider following the prediction exactly catches the bus
+about three times in four.
+
+If our arrival times were systematically early or late, the mean error would
+be off by about that much. It isn't. This is **agreement, not proof**:
+
+- The periods differ: January weekdays vs. Thanksgiving overnight.
+- The feeds differ: their 511 feed vs. our AC Transit API feed. Both come
+  from the same vehicle system.
+- Caltrans doesn't say how it determines actual arrivals.
+- Per-route numbers differ by up to about 0.6 min, which is expected on a few
+  hours of holiday-night data.
+- Completeness isn't comparable. Caltrans counts predictions in 2-minute
+  windows; ours uses 1-minute bins and counts a prediction only when AC
+  Transit updates it (about every 30 s).
+
+Caltrans' sign convention: its report says "predicted − actual" and labels
+our sign "early". Its labels ("1-3 min early" for most stops) and its
+catch-likelihood figure only line up with ours under that reading.
+
+**To redo on a normal weekday:** run `tools/scoreboard.py` on a weekday after
+Thanksgiving week (2026-12-01 to 12-04) and compare per route.
+
+### Check B: ride-along (to do)
+
+Ride a few trips and record real arrival times at stops: the moment the bus
+is about one bus-length from the stop, to match R = 25 m. Then compare them
+with `data/tables/arrivals/<day>.parquet`. Target: within ±10–15 s. This is
+the only check that doesn't depend on AC Transit's own vehicle data.
