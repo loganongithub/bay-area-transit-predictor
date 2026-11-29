@@ -83,40 +83,73 @@ def score_predictions(predictions, arrivals, horizon_min=HORIZON_MIN):
     return s.reset_index(drop=True)
 
 
+BIN_LAST = ["made_at", "predicted_time", "t_min", "error_min", "accurate", "early", "late"]
+
+
 def minute_bins(scored):
-    """Collapse scored predictions to one row per trip-stop-minute bin."""
+    """Collapse scored predictions to one row per trip-stop-minute bin.
+
+    The bin keeps its latest prediction (made_at, predicted_time, error, verdict),
+    how many predictions it held, and when the first one was made (needed to merge
+    bins computed from consecutive chunks of a day; see combine_bins).
+    """
     s = scored.sort_values("made_at")
     g = s.groupby(KEY + ["minute_bin"], sort=False)
-    out = g.agg(n_predictions=("made_at", "size"), accurate=("accurate", "last"),
-                early=("early", "last"), late=("late", "last"), error_min=("error_min", "last"))
+    out = g[BIN_LAST].last()
+    out["n_predictions"] = g.size()
+    out["first_made_at"] = g.made_at.min()
     out["complete"] = out.n_predictions >= 2
     return out.reset_index()
 
 
-def summarize(scored, name):
-    m = minute_bins(scored)
+def combine_bins(parts):
+    """Merge minute bins computed from consecutive, time-ordered chunks of one day.
+
+    A full day is ~20 million prediction rows, too many to score in memory at once,
+    so the day is scored chunk by chunk and the per-chunk bins merged here:
+      - the latest prediction is the one from the chunk with the latest made_at;
+      - counts add up, except that the same unchanged prediction polled on both
+        sides of a chunk boundary would be counted twice: when one part's first
+        prediction has the same made_at as the previous part's last, subtract one.
+    """
+    parts = [p for p in parts if len(p)]
+    if not parts:
+        return minute_bins(pd.DataFrame(columns=KEY + ["minute_bin"] + BIN_LAST))
+    b = pd.concat(parts, ignore_index=True).sort_values(KEY + ["minute_bin", "first_made_at"])
+    keys = KEY + ["minute_bin"]
+    prev_last = b.groupby(keys, sort=False).made_at.shift()
+    b["dup"] = (b.first_made_at == prev_last).astype(int)
+    g = b.sort_values(keys + ["made_at"]).groupby(keys, sort=False)
+    out = g[BIN_LAST].last()
+    out["n_predictions"] = g.n_predictions.sum() - g.dup.sum()
+    out["first_made_at"] = g.first_made_at.min()
+    out["complete"] = out.n_predictions >= 2
+    return out.reset_index()
+
+
+def summarize(bins, name):
+    """Headline numbers from minute bins (minute_bins / combine_bins output)."""
+    m = bins
     return {
         "predictor": name,
-        "trip_stops": int(m.groupby(KEY).ngroups),
+        "trip_stops": int(m.groupby(KEY).ngroups) if len(m) else 0,
         "minutes": len(m),
         "pct_accurate_minutes": round(100 * m.accurate.mean(), 1) if len(m) else np.nan,
         "pct_early": round(100 * m.early.mean(), 1) if len(m) else np.nan,
         "pct_late": round(100 * m.late.mean(), 1) if len(m) else np.nan,
         "pct_complete_minutes": round(100 * m.complete.mean(), 1) if len(m) else np.nan,
         "mean_error_min": round(m.error_min.mean(), 2) if len(m) else np.nan,
-        "n_predictions": len(scored),
+        "n_predictions": int(m.n_predictions.sum()) if len(m) else 0,
     }
 
 
-def schedule_predictions(scored, arrivals):
+def schedule_predictions(bins, arrivals):
     """The timetable as a "predictor", on exactly the bins the official feed was scored on.
 
     For each bin the feed had a prediction in, the schedule "predicts" the
     scheduled time, made at the same moment the feed's latest prediction was.
     Needs arrivals with scheduled_time (groundtruth.schedule.flag_stale_trips adds it).
     """
-    last = scored.sort_values("made_at").groupby(KEY + ["minute_bin"], sort=False).tail(1)
     sched = arrivals.dropna(subset=["scheduled_time"])[KEY + ["scheduled_time"]]
     sched = sched.assign(stop_sequence=sched.stop_sequence.astype(int)).drop_duplicates(KEY)
-    p = last[KEY + ["made_at"]].merge(sched, on=KEY).rename(columns={"scheduled_time": "predicted_time"})
-    return p
+    return bins[KEY + ["made_at"]].merge(sched, on=KEY).rename(columns={"scheduled_time": "predicted_time"})

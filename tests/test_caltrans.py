@@ -76,5 +76,19 @@ def test_act_predictions_dedupes_and_filters():
 def test_schedule_baseline_uses_same_bins():
     p = preds([(A - 100, A), (A - 70, A), (A - 600, A)])
     s = C.score_predictions(p, arrivals())
-    sp = C.schedule_predictions(s, arrivals())
+    sp = C.schedule_predictions(C.minute_bins(s), arrivals())
     assert len(sp) == 2 and (sp.predicted_time == A - 300).all()
+
+
+def test_combine_bins_equals_scoring_all_at_once():
+    # Same trip-stop, bin 2 holds made_at 100 s and 70 s before A; the 70 s one was polled
+    # twice (once in each chunk). Chunked merge must match scoring everything together.
+    rows = [(A - 100, A + 600), (A - 70, A), (A - 70, A), (A - 30, A + 5)]
+    whole = C.minute_bins(C.score_predictions(preds(rows).drop_duplicates(), arrivals()))
+    parts = [C.minute_bins(C.score_predictions(preds(rows[:2]), arrivals())),
+             C.minute_bins(C.score_predictions(preds(rows[2:]), arrivals()))]
+    merged = C.combine_bins(parts)
+    cols = ["minute_bin", "n_predictions", "made_at", "accurate", "complete"]
+    pd.testing.assert_frame_equal(merged.sort_values("minute_bin")[cols].reset_index(drop=True),
+                                  whole.sort_values("minute_bin")[cols].reset_index(drop=True))
+    assert merged.set_index("minute_bin").loc[2, "n_predictions"] == 2   # boundary duplicate not double-counted

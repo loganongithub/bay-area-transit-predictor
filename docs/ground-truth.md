@@ -135,8 +135,25 @@ Caltrans' sign convention: its report says "predicted − actual" and labels
 our sign "early". Its labels ("1-3 min early" for most stops) and its
 catch-likelihood figure only line up with ours under that reading.
 
-**To redo on a normal weekday:** run `tools/scoreboard.py` on a weekday after
-Thanksgiving week (2026-12-01 to 12-04) and compare per route.
+**First full day** (2026-11-28 UTC, Fri 4 pm to Sat 4 pm Pacific, the day
+after Thanksgiving):
+
+- 164,822 trip-stops, 4.79 million scored minutes.
+- AC Transit: **82.6%** accurate, mean error **+0.64 min**.
+- Timetable: **60.5%** accurate.
+
+Per-route mean errors are 0.0–1.2 min (51B 0.03, 1T 0.50, 18 0.68, 72M 1.20).
+That's smaller than Caltrans' January weekday average of 1.44 min, which fits a
+light holiday-traffic day better than a bug. Accuracy by minutes before
+arrival:
+
+| Predictor | 1 min | 5 min | 10 min | 20 min | 30 min |
+|---|---|---|---|---|---|
+| AC Transit | 97.9% | 88.0% | 83.3% | 79.2% | 78.4% |
+| Timetable | 21.1% | 47.4% | 59.3% | 68.6% | 72.9% |
+
+**To redo on a normal weekday:** run the scoreboard on a weekday after
+Thanksgiving week (2026-12-01 to 12-04) and compare per route with Caltrans.
 
 ### Check B: ride-along (to do)
 

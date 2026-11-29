@@ -13,6 +13,7 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from pipeline import daily  # noqa: E402
+from scoring import caltrans  # noqa: E402
 from test_pipeline import A, scored  # noqa: E402
 
 URL = os.environ.get("TEST_DATABASE_URL")
@@ -34,9 +35,9 @@ def result(arrival_time=A):
         "trip_id": ["T", "U"], "start_date": "20261127", "stop_sequence": [5, 3], "vehicle_id": "v",
         "stop_id": ["a", "b"], "route_id": ["51B", "6"], "arrival_time": arrival_time,
         "scheduled_time": [A - 60, None], "gap_s": 30.0, "status": "ok"})
-    s = scored()
-    return {"static_zip": "act_test.zip", "arrivals": arrivals, "route_of": {"T": "51B", "U": "6"},
-            "scored": {"actransit": s, "timetable": s}}
+    agg = daily.aggregate(caltrans.minute_bins(scored()), {"T": "51B", "U": "6"})
+    return {"static_zip": "act_test.zip", "arrivals": arrivals,
+            "scores": {"actransit": agg, "timetable": agg}, "trip_stops": {"actransit": 2, "timetable": 2}}
 
 
 def test_load_and_scoreboard(conn):
@@ -61,7 +62,7 @@ def test_rerun_replaces_instead_of_duplicating(conn):
 def test_failed_load_leaves_previous_day_intact(conn):
     daily.load_day(conn, "2026-11-27", result())
     bad = result()
-    bad["scored"] = {"no_such_predictor": scored()}     # violates the predictors foreign key
+    bad["scores"] = {"no_such_predictor": daily.aggregate(caltrans.minute_bins(scored()), {})}     # violates the predictors foreign key
     with pytest.raises(Exception):
         daily.load_day(conn, "2026-11-27", bad)
     conn.rollback()

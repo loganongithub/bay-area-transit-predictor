@@ -91,3 +91,16 @@ def test_unreadable_snapshot_is_skipped(tmp_path, capsys):
     out = extract.extract_folder(str(day), str(tmp_path / "t"))
     assert pq.read_table(out).num_rows == 0
     assert "skipping unreadable" in capsys.readouterr().err
+
+
+def test_batched_writes_match_single_batch(tmp_path):
+    day = tmp_path / "raw" / "act_vehicles" / "2026-11-27"
+    for i in range(5):
+        msg = rt.FeedMessage(); header(msg, ts=1795765320 + 30 * i)
+        e = msg.entity.add(); e.id = str(i)
+        e.vehicle.vehicle.id = "v%d" % i
+        write_snapshot(day, "act_vehicles_20261127T0000%02d_000Z.pb.gz" % (i * 10), msg)
+    one = pq.read_table(extract.extract_folder(str(day), str(tmp_path / "a"), batch_files=100))
+    many = pq.read_table(extract.extract_folder(str(day), str(tmp_path / "b"), batch_files=2))
+    assert many.num_rows == 5 and many.equals(one)
+    assert not list((tmp_path / "b").rglob("*.part"))

@@ -144,34 +144,50 @@ STOP_TIME_SCHEMA = pa.schema(COMMON + [
     + [(c, pa.int64()) for c in EVENT_COLS])
 
 
-def extract_folder(folder, out_root):
+BATCH_FILES = 20    # snapshots converted per write (~150k trip-update rows): bounds memory
+
+
+def extract_folder(folder, out_root, batch_files=BATCH_FILES):
+    """Stream a day's snapshots into one Parquet file, batch_files snapshots at a time.
+
+    A full day of trip updates is ~2,900 snapshots and ~6 million rows. Building them
+    all as Python dicts first took over 20 GB of memory; writing a row group every
+    batch keeps memory flat regardless of day length.
+    """
     files = sorted(glob.glob(os.path.join(folder, "*.pb.gz")))
     if not files:
         raise SystemExit("no *.pb.gz files in %s" % folder)
     feed_name = NAME_RE.match(os.path.basename(files[0]))["feed"]
     is_vehicle = "vehicle" in feed_name
-    rows, bad = [], 0
-    for path in files:
-        try:
-            msg = rt.FeedMessage()
-            with gzip.open(path, "rb") as f:
-                msg.ParseFromString(f.read())
-        except Exception as e:
-            bad += 1
-            print("skipping unreadable %s: %s" % (os.path.basename(path), e), file=sys.stderr)
-            continue
-        gen = vehicle_rows if is_vehicle else stop_time_rows
-        rows.extend(gen(msg, received_time(path), os.path.basename(path)))
-
+    gen = vehicle_rows if is_vehicle else stop_time_rows
     schema = VEHICLE_SCHEMA if is_vehicle else STOP_TIME_SCHEMA
-    table = pa.Table.from_pylist(rows, schema=schema)
+
     day = os.path.basename(os.path.normpath(folder))
     out_dir = os.path.join(out_root, feed_name)
     os.makedirs(out_dir, exist_ok=True)
     out_path = os.path.join(out_dir, day + ".parquet")
-    pq.write_table(table, out_path, compression="zstd")
+    tmp_path = out_path + ".part"
+
+    bad = n_rows = 0
+    with pq.ParquetWriter(tmp_path, schema, compression="zstd") as writer:
+        for start in range(0, len(files), batch_files):
+            rows = []
+            for path in files[start:start + batch_files]:
+                try:
+                    msg = rt.FeedMessage()
+                    with gzip.open(path, "rb") as f:
+                        msg.ParseFromString(f.read())
+                except Exception as e:
+                    bad += 1
+                    print("skipping unreadable %s: %s" % (os.path.basename(path), e), file=sys.stderr)
+                    continue
+                rows.extend(gen(msg, received_time(path), os.path.basename(path)))
+            if rows:
+                writer.write_table(pa.Table.from_pylist(rows, schema=schema))
+                n_rows += len(rows)
+    os.replace(tmp_path, out_path)   # a crash mid-day never leaves a truncated file behind
     print("%s: %d snapshots (%d unreadable) -> %d rows -> %s" % (
-        feed_name, len(files) - bad, bad, table.num_rows, out_path))
+        feed_name, len(files) - bad, bad, n_rows, out_path))
     return out_path
 
 

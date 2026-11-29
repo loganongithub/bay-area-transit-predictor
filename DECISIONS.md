@@ -81,3 +81,7 @@ One line per decision: what was chosen, over what, and why.
 - 2026-11-28 The daily job can fetch its own day from S3 (--from-s3, boto3) instead of relying on the laptop's aws CLI: it has to run unattended in the cloud.
 - 2026-11-28 Local compose stack (Postgres + pipeline + optional logger) uses throwaway dev credentials and binds Postgres to 127.0.0.1 only; real credentials come from cluster secrets later.
 - 2026-11-28 Laptop-only boto3[crt] dependency: needed for `aws login` sessions; the cloud uses an IAM role and doesn't need it.
+- 2026-11-28 The S3 fetch downloads with 32 parallel threads: a day is ~5,800 small files and one at a time took ~20 min; in parallel it takes under a minute.
+- 2026-11-28 Extraction writes Parquet in 20-snapshot batches: a full day is ~21.7 million trip-update rows and building them all first took 23.7 GB of memory.
+- 2026-11-28 Scoring streams through the day in 300k-row chunks and finalizes a trip-stop's minute bins two hours after its arrival, keeping only per-route counts: full-day peak memory fell from 3.0 GB to 0.9 GB with identical results, small enough for a 2 GB server.
+- 2026-11-28 Chunks are merged by subtracting a bin's count when its first prediction equals the previous chunk's last: the same unchanged prediction polled on both sides of a chunk boundary must count once.

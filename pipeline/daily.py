@@ -43,41 +43,130 @@ def static_zip_for(day, root=os.path.join("data", "raw", "static", "act")):
     return usable[-1]
 
 
-def read_table(feed, day, tables=TABLES):
+VEHICLE_COLUMNS = ["vehicle_id", "trip_id", "start_date", "position_timestamp", "latitude", "longitude"]
+
+
+def read_table(feed, day, tables=TABLES, columns=None):
     path = os.path.join(tables, feed, day + ".parquet")
     if not os.path.exists(path):
         raise FileNotFoundError("missing %s; run tools/extract.py on data/raw/%s/%s" % (path, feed, day))
-    return pd.read_parquet(path)
+    return pd.read_parquet(path, columns=columns)
 
 
-def compute_day(day, tables=TABLES, static_zip=None):
-    """Everything the scoreboard needs for one day, as DataFrames."""
-    zp = static_zip or static_zip_for(day)
-    with zipfile.ZipFile(zp) as z:
-        rd = lambda n: pd.read_csv(io.BytesIO(z.read(n)), dtype=str, encoding="utf-8-sig")
-        trips, stop_times = rd("trips.txt"), rd("stop_times.txt")
-    arrivals = infer_all(read_table("act_vehicles", day, tables), load_shapes(zp), trips, stop_times)
-    arrivals = flag_stale_trips(arrivals, stop_times)
-    route_of = dict(zip(trips.trip_id, trips.route_id))
-    arrivals["route_id"] = arrivals.trip_id.map(route_of)
-
-    preds = caltrans.act_predictions(read_table("act_tripupdates", day, tables))
-    act = caltrans.score_predictions(preds, arrivals)
-    sched = caltrans.score_predictions(caltrans.schedule_predictions(act, arrivals), arrivals)
-    return {"static_zip": zp, "arrivals": arrivals, "route_of": route_of,
-            "scored": {"actransit": act, "timetable": sched}}
+# Only the trip-update columns scoring uses (a full day has ~20 million rows).
+TU_COLUMNS = ["received_utc", "trip_id", "start_date", "stop_sequence", "trip_update_timestamp",
+              "feed_timestamp", "arrival_time", "departure_time", "trip_schedule_relationship",
+              "stop_schedule_relationship"]
+TU_BATCH_ROWS = 300_000   # ~0.9 GB peak for a full day; 1M rows peaks ~1.25 GB
+# A trip-stop's bins are final once we're this far past its actual arrival: no later
+# snapshot can add a new prediction for it. (Predictions only count if made before the
+# arrival, and the feed's trip_update_timestamp lags receipt by at most ~1 h.)
+FINALIZE_AFTER_S = 2 * 3600
 
 
-def aggregate(scored, route_of):
+def aggregate(bins, route_of):
     """Minute-bin counts per route and horizon: the rows of daily_scores."""
-    m = caltrans.minute_bins(scored)
-    m["route_id"] = m.trip_id.map(route_of).fillna("?")
+    m = bins[["trip_id", "minute_bin", "accurate", "early", "late", "complete", "error_min", "n_predictions"]]
+    m = m.assign(route_id=m.trip_id.map(route_of).astype(object).fillna("?"))
     g = m.groupby(["route_id", "minute_bin"])
     out = g.agg(minutes=("accurate", "size"), accurate=("accurate", "sum"), early=("early", "sum"),
                 late=("late", "sum"), complete=("complete", "sum"), sum_error_min=("error_min", "sum"),
                 n_predictions=("n_predictions", "sum")).reset_index()
     ints = ["minute_bin", "minutes", "accurate", "early", "late", "complete", "n_predictions"]
     return out.astype({c: "int64" for c in ints})
+
+
+def sum_aggregates(parts):
+    """Add up aggregate() outputs (counts are additive: the reason we store counts)."""
+    parts = [p for p in parts if len(p)]
+    if not parts:
+        return aggregate(caltrans.combine_bins([]), {})
+    return pd.concat(parts).groupby(["route_id", "minute_bin"], as_index=False).sum()
+
+
+def score_day(tu_path, arrivals, route_of, batch_rows=TU_BATCH_ROWS):
+    """Score the official feed and the timetable for one day, streaming.
+
+    A full day is ~20 million prediction rows and ~5 million minute bins: too much
+    to hold at once on a small server. The Parquet file is in time order, so:
+      1. read a chunk, score it, turn it into minute bins;
+      2. merge with the still-open bins from earlier chunks (caltrans.combine_bins);
+      3. bins whose trip-stop arrived over FINALIZE_AFTER_S before this chunk can't
+         change any more: score the timetable on them, add both to the per-route
+         counts, and drop them.
+    Memory stays at a couple of hours of bins, whatever the day length.
+
+    Returns ({predictor: aggregate counts}, {predictor: trip-stops scored}).
+    """
+    import pyarrow.parquet as pq
+    arr_time = arrivals.dropna(subset=["arrival_time"])[caltrans.KEY + ["arrival_time"]]
+    arr_time = arr_time.assign(stop_sequence=arr_time.stop_sequence.astype(int))
+    arr_time = arr_time[~arr_time.duplicated(caltrans.KEY, keep=False)]
+    scores = {"actransit": [], "timetable": []}
+    trip_stops = {"actransit": 0, "timetable": 0}
+    open_bins = caltrans.combine_bins([])
+
+    def finalize(bins):
+        if not len(bins):
+            return
+        sched = caltrans.score_predictions(caltrans.schedule_predictions(bins, arrivals), arrivals)
+        for name, b in (("actransit", bins), ("timetable", caltrans.minute_bins(sched) if len(sched) else sched)):
+            if len(b):
+                scores[name].append(aggregate(b, route_of))
+                trip_stops[name] += int(b.groupby(caltrans.KEY).ngroups)
+
+    for batch in pq.ParquetFile(tu_path).iter_batches(batch_size=batch_rows, columns=TU_COLUMNS):
+        df = batch.to_pandas()
+        chunk_start = float(df.received_utc.min())
+        scored = caltrans.score_predictions(caltrans.act_predictions(df), arrivals)
+        del df
+        parts = [open_bins] + ([caltrans.minute_bins(scored)] if len(scored) else [])
+        open_bins = caltrans.combine_bins(parts)
+        done_keys = arr_time[arr_time.arrival_time < chunk_start - FINALIZE_AFTER_S][caltrans.KEY]
+        is_done = open_bins[caltrans.KEY].merge(done_keys, on=caltrans.KEY, how="left",
+                                                indicator=True)["_merge"].eq("both").to_numpy()
+        finalize(open_bins[is_done])
+        open_bins = open_bins[~is_done].reset_index(drop=True)
+    finalize(open_bins)
+    return {k: sum_aggregates(v) for k, v in scores.items()}, trip_stops
+
+
+def compute_day(day, tables=TABLES, static_zip=None, batch_rows=TU_BATCH_ROWS):
+    """Everything the scoreboard and database need for one day.
+
+    Returns the arrivals plus per-predictor score COUNTS by route and minute bin
+    (the daily_scores rows), computed by streaming through the day's predictions.
+    """
+    zp = static_zip or static_zip_for(day)
+    with zipfile.ZipFile(zp) as z:
+        trips = pd.read_csv(io.BytesIO(z.read("trips.txt")), dtype=str, encoding="utf-8-sig")
+        stop_times = pd.read_csv(io.BytesIO(z.read("stop_times.txt")), dtype=str, encoding="utf-8-sig",
+                                 usecols=["trip_id", "stop_sequence", "stop_id", "arrival_time",
+                                          "shape_dist_traveled"])
+    vehicles = read_table("act_vehicles", day, tables, columns=VEHICLE_COLUMNS)
+    arrivals = infer_all(vehicles, load_shapes(zp), trips, stop_times)
+    del vehicles
+    arrivals = flag_stale_trips(arrivals, stop_times)
+    del stop_times
+    route_of = dict(zip(trips.trip_id, trips.route_id))
+    arrivals["route_id"] = arrivals.trip_id.map(route_of)
+
+    tu_path = os.path.join(tables, "act_tripupdates", day + ".parquet")
+    if not os.path.exists(tu_path):
+        raise FileNotFoundError("missing %s; run tools/extract.py on data/raw/act_tripupdates/%s" % (tu_path, day))
+    scores, trip_stops = score_day(tu_path, arrivals, route_of, batch_rows)
+    return {"static_zip": zp, "arrivals": arrivals, "scores": scores, "trip_stops": trip_stops}
+
+
+def summarize_scores(agg, trip_stops, name):
+    """Headline numbers from aggregate counts (same fields as caltrans.summarize)."""
+    n = int(agg.minutes.sum())
+    pct = lambda c: round(100.0 * agg[c].sum() / n, 1) if n else float("nan")
+    return {"predictor": name, "trip_stops": trip_stops, "minutes": n,
+            "pct_accurate_minutes": pct("accurate"), "pct_early": pct("early"), "pct_late": pct("late"),
+            "pct_complete_minutes": pct("complete"),
+            "mean_error_min": round(agg.sum_error_min.sum() / n, 2) if n else float("nan"),
+            "n_predictions": int(agg.n_predictions.sum())}
 
 
 def arrival_rows(arrivals):
@@ -144,8 +233,8 @@ def load_day(conn, day, result):
                     % (", ".join(cols), ", ".join(cols),
                        ", ".join("%s = EXCLUDED.%s" % (c, c) for c in cols if c not in
                                  ("start_date", "trip_id", "stop_sequence", "vehicle_id"))))
-        for predictor, scored in result["scored"].items():
-            agg = aggregate(scored, result["route_of"]).assign(predictor=predictor)
+        for predictor, agg in result["scores"].items():
+            agg = agg.assign(predictor=predictor)
             copy_rows(cur, "daily_scores", agg, run_id, day)
         cur.execute("UPDATE runs SET status = 'done', finished_at = now(), n_arrivals = %s, "
                     "n_unknown = %s WHERE run_id = %s", (len(arr), n_unknown, run_id))

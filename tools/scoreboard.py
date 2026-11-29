@@ -7,7 +7,7 @@ Pipeline (all local; pull the data first with tools/sync.ps1 and tools/extract.p
 
 Usage (repo root):
   python tools/scoreboard.py 2026-11-27
-  python tools/scoreboard.py 2026-11-27 --save     # also writes data/tables/{arrivals,scored}/<day>.parquet
+  python tools/scoreboard.py 2026-11-27 --save     # also writes data/tables/{arrivals,scores_*}/<day>.parquet
 
 To store results in Postgres instead, use: python -m pipeline.daily <day>
 """
@@ -19,8 +19,7 @@ import sys
 import pandas as pd
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from pipeline.daily import TABLES, compute_day  # noqa: E402
-from scoring import caltrans  # noqa: E402
+from pipeline.daily import TABLES, compute_day, summarize_scores  # noqa: E402
 
 NAMES = {"actransit": "AC Transit (official)", "timetable": "Timetable"}
 
@@ -37,15 +36,16 @@ def main():
         sys.exit(str(e))
     print("static schedule: %s" % r["static_zip"])
     print("ground truth: %d trip-stops, status %s" % (len(r["arrivals"]), r["arrivals"].status.value_counts().to_dict()))
-    board = pd.DataFrame([caltrans.summarize(s, NAMES.get(k, k)) for k, s in r["scored"].items()])
+    board = pd.DataFrame([summarize_scores(agg, r["trip_stops"][k], NAMES.get(k, k))
+                          for k, agg in r["scores"].items()])
     print("\nCaltrans accuracy, 30 min before each arrival, same minutes for both:\n")
     print(board.to_string(index=False))
 
     if args.save:
-        for name, df in (("arrivals", r["arrivals"]), ("scored", r["scored"]["actransit"])):
+        for name, df in [("arrivals", r["arrivals"])] + [("scores_" + k, v) for k, v in r["scores"].items()]:
             os.makedirs(os.path.join(TABLES, name), exist_ok=True)
             df.to_parquet(os.path.join(TABLES, name, args.day + ".parquet"))
-        print("\nsaved arrivals and scored predictions under %s" % TABLES)
+        print("\nsaved arrivals and score counts under %s" % TABLES)
 
 
 if __name__ == "__main__":

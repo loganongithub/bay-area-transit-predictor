@@ -10,6 +10,7 @@ import pandas as pd
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from pipeline import daily  # noqa: E402
+from scoring import caltrans  # noqa: E402
 
 A = 10_000.0
 
@@ -25,7 +26,7 @@ def scored():
 
 
 def test_aggregate_counts_add_up():
-    agg = daily.aggregate(scored(), {"T": "51B", "U": "6"}).set_index("route_id")
+    agg = daily.aggregate(caltrans.minute_bins(scored()), {"T": "51B", "U": "6"}).set_index("route_id")
     assert agg.loc["51B", "minutes"] == 1 and agg.loc["51B", "complete"] == 1
     assert agg.loc["51B", "n_predictions"] == 2 and agg.loc["51B", "accurate"] == 1
     assert agg.loc["6", "early"] == 1 and agg.loc["6", "sum_error_min"] == -10.0
