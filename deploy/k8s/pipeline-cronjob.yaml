@@ -1,0 +1,39 @@
+# Daily job: score yesterday (UTC) and load it into Postgres.
+# Runs at 00:40 UTC: the uploader moves files to S3 every 10 minutes, so by then
+# the whole previous UTC day is in the bucket.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: daily-score
+  namespace: transit
+spec:
+  schedule: "40 0 * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid          # never two runs of the same day at once
+  startingDeadlineSeconds: 3600      # if the node was down at 00:40, still run within the hour
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2                # retry twice (e.g. a transient S3 error); reruns are safe
+      activeDeadlineSeconds: 3600
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: pipeline
+              image: IMAGE_PIPELINE  # set by deploy script (ECR URI with the git commit tag)
+              args: ["--from-s3"]
+              env:
+                - {name: S3_BUCKET, value: logan-transit-raw-2026}
+                - {name: AWS_DEFAULT_REGION, value: us-east-2}
+                - name: DATABASE_URL
+                  valueFrom: {secretKeyRef: {name: transit-db, key: url}}
+              resources:
+                requests: {memory: 768Mi, cpu: 500m}    # measured full-day peak ~0.9 GB
+                limits: {memory: 1536Mi}
+              volumeMounts:
+                - {name: work, mountPath: /data}
+          volumes:
+            - name: work             # scratch space for the day's files; deleted with the pod
+              emptyDir: {sizeLimit: 3Gi}

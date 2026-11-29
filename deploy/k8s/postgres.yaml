@@ -1,0 +1,53 @@
+# Postgres for arrivals and daily scores, inside the k3s cluster.
+# The password lives in the Secret "transit-db" (created from SSM, never committed):
+#   kubectl -n transit create secret generic transit-db --from-literal=password=... \
+#     --from-literal=url=postgresql://transit:...@postgres:5432/transit
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: transit
+spec:
+  selector: {app: postgres}
+  ports: [{port: 5432}]
+  clusterIP: None            # headless: stable DNS name "postgres" for the StatefulSet pod
+---
+apiVersion: apps/v1
+kind: StatefulSet            # stable identity + its own disk that survives pod restarts
+metadata:
+  name: postgres
+  namespace: transit
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector:
+    matchLabels: {app: postgres}
+  template:
+    metadata:
+      labels: {app: postgres}
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:17
+          env:
+            - {name: POSTGRES_USER, value: transit}
+            - {name: POSTGRES_DB, value: transit}
+            - name: POSTGRES_PASSWORD
+              valueFrom: {secretKeyRef: {name: transit-db, key: password}}
+            - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+          ports: [{containerPort: 5432}]
+          readinessProbe:
+            exec: {command: ["pg_isready", "-U", "transit"]}
+            periodSeconds: 5
+          resources:
+            requests: {memory: 128Mi, cpu: 100m}
+            limits: {memory: 384Mi}
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/postgresql/data}
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: local-path     # k3s's built-in provisioner: a directory on the node's disk
+        resources:
+          requests: {storage: 5Gi}

@@ -85,3 +85,4 @@ One line per decision: what was chosen, over what, and why.
 - 2026-11-28 Extraction writes Parquet in 20-snapshot batches: a full day is ~21.7 million trip-update rows and building them all first took 23.7 GB of memory.
 - 2026-11-28 Scoring streams through the day in 300k-row chunks and finalizes a trip-stop's minute bins two hours after its arrival, keeping only per-route counts: full-day peak memory fell from 3.0 GB to 0.9 GB with identical results, small enough for a 2 GB server.
 - 2026-11-28 Chunks are merged by subtracting a bin's count when its first prediction equals the previous chunk's last: the same unchanged prediction polled on both sides of a chunk boundary must count once.
+- 2026-11-28 Logger stays on systemd while Postgres and the daily job move to k3s: it's the only irreplaceable piece, so it moves last, after running both side by side.
