@@ -64,3 +64,12 @@ One line per decision: what was chosen, over what, and why.
 - 2026-11-27 Every predictor is scored on exactly the minutes the official feed had a prediction for: comparing on different sets of minutes would not be a fair race.
 - 2026-11-27 The timetable is scored as a baseline predictor: any model that can't beat the schedule is worthless, and it shows how much the official feed adds.
 - 2026-11-28 Ground truth is cross-checked against Caltrans' published AC Transit stop metrics (mean error and bus-catch likelihood, weighted by prediction count): an independent party's numbers are the cheapest check that our arrival times aren't systematically shifted.
+
+## Phase 3: storage and infrastructure
+
+- 2026-11-28 Postgres stores inferred arrivals and per-day score counts; raw snapshots and per-prediction scores stay in S3/Parquet: millions of scored predictions a day would swamp a small database, and nothing interactive needs them row by row.
+- 2026-11-28 daily_scores stores counts (minutes, accurate, early, late, complete, error sum) per route and minute bin, never percentages: counts add up across routes, horizons and days; percentages are computed at query time in the scoreboard view.
+- 2026-11-28 Only arrivals we actually inferred (status ok) go in Postgres; unknowns are counted on the run row: they are about a third of rows and carry no time to query.
+- 2026-11-28 Every load is one transaction that replaces the whole day (run row deleted, rows cascade): a crash never leaves a half-loaded day, and rerunning a day never duplicates it.
+- 2026-11-28 Bulk insert uses COPY into a temp table, then INSERT ... ON CONFLICT: COPY is the fast path but can't handle a trip crossing UTC midnight showing up in two days' files.
+- 2026-11-28 Each run records the git commit and static schedule used: a score is only meaningful alongside the code and schedule that produced it.

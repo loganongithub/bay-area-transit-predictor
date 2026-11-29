@@ -54,5 +54,7 @@ powershell -ExecutionPolicy Bypass -File .\tools\sync.ps1 -Day 2026-11-27 -Feeds
 
 - `groundtruth/`: actual arrival times from vehicle positions (see `docs/ground-truth.md`)
 - `scoring/`: the Caltrans accuracy band, minute bins, and the timetable baseline
+- `pipeline/daily.py`: the daily job; scores a day and loads it into Postgres (`db/schema.sql`).
+  `python -m pipeline.daily 2026-11-27` with `DATABASE_URL` set in `.env`
 
 Server health: `powershell -ExecutionPolicy Bypass -File .\deploy\status.ps1 -Bucket logan-transit-raw-2026`
