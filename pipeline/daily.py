@@ -2,8 +2,11 @@
 
   python -m pipeline.daily 2026-11-27                    # DATABASE_URL from env/.env
   python -m pipeline.daily 2026-11-27 --db postgresql://transit:transit@localhost:5432/transit
+  python -m pipeline.daily --from-s3                     # yesterday (UTC), fetched from $S3_BUCKET
 
-Inputs are the extracted Parquet tables (tools/extract.py) and the static GTFS zip.
+Inputs are the extracted Parquet tables (tools/extract.py) and the static GTFS zip,
+under --data-dir (default $DATA_DIR or ./data). With --from-s3 the job downloads
+and extracts the day itself, so it can run in a container with no laptop tools.
 Rerunning a day replaces that day's rows in one transaction, so a crash halfway
 never leaves a half-loaded day and a rerun never duplicates it.
 """
@@ -149,12 +152,34 @@ def load_day(conn, day, result):
     return run_id
 
 
+def yesterday_utc():
+    from datetime import datetime, timedelta, timezone
+    return (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y-%m-%d")
+
+
+def prepare_from_s3(day, data_dir, bucket, region):
+    """Download the day's snapshots + static schedules, then flatten them to Parquet."""
+    from pipeline.s3fetch import DEFAULT_FEEDS, fetch_day
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "tools"))
+    import extract
+
+    raw = os.path.join(data_dir, "raw")
+    for prefix, (new, total) in fetch_day(day, bucket, raw, region=region).items():
+        print("s3 %s: %d files (%d new)" % (prefix, total, new))
+    for feed in DEFAULT_FEEDS:
+        extract.extract_folder(os.path.join(raw, feed, day), os.path.join(data_dir, "tables"))
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("day", help="UTC date of the extracted tables, YYYY-MM-DD")
+    p.add_argument("day", nargs="?", default=None, help="UTC date YYYY-MM-DD (default: yesterday)")
     p.add_argument("--db", default=None, help="Postgres URL (default: $DATABASE_URL)")
-    p.add_argument("--tables", default=TABLES)
+    p.add_argument("--data-dir", default=os.environ.get("DATA_DIR", "data"),
+                   help="holds raw/ and tables/ (default: $DATA_DIR or ./data)")
+    p.add_argument("--from-s3", action="store_true",
+                   help="download the day from $S3_BUCKET and extract it first")
     args = p.parse_args()
+    day = args.day or yesterday_utc()
 
     sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "logger"))
     from logger import load_dotenv  # noqa: E402
@@ -163,15 +188,22 @@ def main():
     if not url:
         sys.exit("set DATABASE_URL (in .env) or pass --db")
 
+    if args.from_s3:
+        bucket = os.environ.get("S3_BUCKET")
+        if not bucket:
+            sys.exit("--from-s3 needs S3_BUCKET")
+        prepare_from_s3(day, args.data_dir, bucket, os.environ.get("AWS_DEFAULT_REGION", "us-east-2"))
+
     import psycopg
-    result = compute_day(args.day, args.tables)
+    result = compute_day(day, os.path.join(args.data_dir, "tables"),
+                         static_zip_for(day, os.path.join(args.data_dir, "raw", "static", "act")))
     with psycopg.connect(url) as conn:
         apply_schema(conn)
         conn.commit()
-        run_id = load_day(conn, args.day, result)
+        run_id = load_day(conn, day, result)
         rows = conn.execute("SELECT predictor, minutes, pct_accurate, pct_early, pct_late, mean_error_min "
-                            "FROM scoreboard WHERE data_day = %s ORDER BY pct_accurate DESC", (args.day,)).fetchall()
-    print("run %d loaded %s" % (run_id, args.day))
+                            "FROM scoreboard WHERE data_day = %s ORDER BY pct_accurate DESC", (day,)).fetchall()
+    print("run %d loaded %s" % (run_id, day))
     for r in rows:
         print("  %-10s %7d minutes  %5.1f%% accurate  %4.1f%% early  %4.1f%% late  mean error %+.2f min" % r)
 

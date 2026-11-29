@@ -1,0 +1,42 @@
+# Local stack: Postgres + the daily pipeline (+ optionally the logger).
+#
+#   docker compose up -d db                                  # Postgres on localhost:5432
+#   docker compose run --rm pipeline 2026-11-27              # score a day already in ./data
+#   docker compose --profile logger up -d logger             # run the logger locally (uses .env keys)
+#
+# Dev-only credentials below; production uses secrets from the cluster (Phase 3, k8s).
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: transit
+      POSTGRES_PASSWORD: transit
+      POSTGRES_DB: transit
+    ports: ["127.0.0.1:5432:5432"]     # localhost only, never the network
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "transit"]
+      interval: 2s
+      retries: 30
+
+  pipeline:
+    build: {context: ., dockerfile: docker/pipeline.Dockerfile}
+    environment:
+      DATABASE_URL: postgresql://transit:transit@db:5432/transit   # "db" = the service name above
+      S3_BUCKET: logan-transit-raw-2026
+      AWS_DEFAULT_REGION: us-east-2
+    volumes: ["./data:/data"]
+    depends_on:
+      db: {condition: service_healthy}
+    profiles: [jobs]          # only runs when asked (docker compose run pipeline ...)
+
+  logger:
+    build: {context: ., dockerfile: docker/logger.Dockerfile}
+    env_file: .env
+    volumes: [rawdata:/data]
+    restart: unless-stopped
+    profiles: [logger]
+
+volumes:
+  pgdata:
+  rawdata:

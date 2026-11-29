@@ -57,4 +57,18 @@ powershell -ExecutionPolicy Bypass -File .\tools\sync.ps1 -Day 2026-11-27 -Feeds
 - `pipeline/daily.py`: the daily job; scores a day and loads it into Postgres (`db/schema.sql`).
   `python -m pipeline.daily 2026-11-27` with `DATABASE_URL` set in `.env`
 
+## Docker (local)
+
+Images: `docker/logger.Dockerfile` (stdlib logger) and `docker/pipeline.Dockerfile`
+(daily job). `compose.yaml` runs Postgres plus the pipeline:
+
+```
+docker compose up -d --wait db
+docker compose run --rm pipeline 2026-11-27      # scores ./data, loads Postgres
+docker compose exec db psql -U transit -c "SELECT * FROM scoreboard"
+```
+
+Database tests: start any throwaway Postgres and set `TEST_DATABASE_URL`
+(see `tests/test_db.py`).
+
 Server health: `powershell -ExecutionPolicy Bypass -File .\deploy\status.ps1 -Bucket logan-transit-raw-2026`

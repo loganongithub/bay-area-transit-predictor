@@ -73,3 +73,11 @@ One line per decision: what was chosen, over what, and why.
 - 2026-11-28 Every load is one transaction that replaces the whole day (run row deleted, rows cascade): a crash never leaves a half-loaded day, and rerunning a day never duplicates it.
 - 2026-11-28 Bulk insert uses COPY into a temp table, then INSERT ... ON CONFLICT: COPY is the fast path but can't handle a trip crossing UTC midnight showing up in two days' files.
 - 2026-11-28 Each run records the git commit and static schedule used: a score is only meaningful alongside the code and schedule that produced it.
+- 2026-11-28 Two images, logger and pipeline: the logger stays stdlib-only and tiny (178 MB) so a pandas/pyarrow upgrade can never break data collection; the pipeline (708 MB) carries the analysis stack.
+- 2026-11-28 Both images run as an unprivileged user (uid 10001): a bug or compromised dependency can't modify the rest of the container.
+- 2026-11-28 Pipeline Dockerfile copies requirements and installs them before copying code: code edits rebuild only the cheap layers; the slow pip install stays cached.
+- 2026-11-28 .dockerignore is an allowlist: only the files the images need are sent to Docker, so .env (API keys), data/ and .git can never end up in an image.
+- 2026-11-28 The git commit is baked into the pipeline image as CODE_VERSION: there's no git inside the container, and every run must record what code produced it.
+- 2026-11-28 The daily job can fetch its own day from S3 (--from-s3, boto3) instead of relying on the laptop's aws CLI: it has to run unattended in the cloud.
+- 2026-11-28 Local compose stack (Postgres + pipeline + optional logger) uses throwaway dev credentials and binds Postgres to 127.0.0.1 only; real credentials come from cluster secrets later.
+- 2026-11-28 Laptop-only boto3[crt] dependency: needed for `aws login` sessions; the cloud uses an IAM role and doesn't need it.

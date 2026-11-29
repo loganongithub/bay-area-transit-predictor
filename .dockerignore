@@ -1,0 +1,12 @@
+# Allowlist: send Docker only what the images copy. Everything else (data/, .venv/,
+# .git/, and above all .env with the API keys) never leaves the laptop.
+*
+!logger/logger.py
+!logger/fetch_static.py
+!groundtruth/
+!scoring/
+!pipeline/
+!db/
+!tools/extract.py
+!requirements-pipeline.txt
+**/__pycache__

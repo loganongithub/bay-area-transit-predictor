@@ -1,8 +1,6 @@
-# Dev/analysis tools only. The logger itself needs nothing beyond the stdlib.
-gtfs-realtime-bindings==3.0.0
-protobuf==7.36.2
-tzdata==2026.6
+# Laptop/dev environment: the pipeline's runtime dependencies plus dev tools.
+# The logger itself needs nothing beyond the Python standard library.
+-r requirements-pipeline.txt
 pytest==9.0.1
-pyarrow==26.0.1
-pandas==3.1.1
-psycopg[binary]==3.3.9
+# Lets boto3 use an `aws login` session on the laptop (the cloud uses an IAM role instead).
+boto3[crt]==1.44.13

@@ -1,0 +1,9 @@
+# Runtime dependencies of the daily pipeline (and its Docker image).
+# The logger itself needs nothing beyond the Python standard library.
+gtfs-realtime-bindings==3.0.0
+protobuf==7.36.2
+tzdata==2026.6
+pyarrow==26.0.1
+pandas==3.1.1
+psycopg[binary]==3.3.9
+boto3==1.44.13
