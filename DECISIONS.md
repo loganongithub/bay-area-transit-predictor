@@ -86,3 +86,8 @@ One line per decision: what was chosen, over what, and why.
 - 2026-11-28 Scoring streams through the day in 300k-row chunks and finalizes a trip-stop's minute bins two hours after its arrival, keeping only per-route counts: full-day peak memory fell from 3.0 GB to 0.9 GB with identical results, small enough for a 2 GB server.
 - 2026-11-28 Chunks are merged by subtracting a bin's count when its first prediction equals the previous chunk's last: the same unchanged prediction polled on both sides of a chunk boundary must count once.
 - 2026-11-28 Logger stays on systemd while Postgres and the daily job move to k3s: it's the only irreplaceable piece, so it moves last, after running both side by side.
+- 2026-11-28 Server resized from t4g.micro to t4g.small (2 GB) plus a 2 GB swap file, budget alert raised to $20: k3s + Postgres + the nightly job peak near 2 GB; t4g.medium would double the bill for headroom used one hour a day.
+- 2026-11-28 k3s runs without Traefik and ServiceLB: nothing is served to the internet yet, and each costs memory on a 2 GB box.
+- 2026-11-28 Images are pulled from ECR through kubelet's ecr-credential-provider using the instance role: ECR tokens expire every 12 h, so a static pull secret would silently break.
+- 2026-11-28 ECR tags are immutable and are the git commit: a tag always means the same code, and the job's recorded CODE_VERSION matches the image.
+- 2026-11-28 The DB password is generated once into SSM Parameter Store (SecureString) and the k8s Secret is built from it on the server: it never touches git or disk on the laptop, and survives a cluster rebuild.

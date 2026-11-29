@@ -1,7 +1,15 @@
 # Phase 3 plan: k3s on the existing EC2 instance
 
-Status: **plan only; nothing applied yet.** The instance size changes the monthly
-bill, so that decision waits for approval.
+Status: **applied 2026-11-28** (t4g.small + swap chosen). Redeploy with:
+
+```
+bash deploy/push-image.sh          # build arm64, push to ECR tagged with the commit
+.\deploy\k8s-deploy.ps1            # apply deploy/k8s/*.yaml with that image
+.\deploy\ssm-run.ps1 -Command "k3s kubectl -n transit get pods,jobs"
+```
+
+Scripts: `deploy/swap.sh`, `deploy/k3s-install.sh` (pinned k3s v1.37.2+k3s1 and
+ecr-credential-provider v1.37.0, checksum-verified), `deploy/k8s-apply.sh`.
 
 ## What runs where
 
