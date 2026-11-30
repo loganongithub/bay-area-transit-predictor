@@ -100,3 +100,7 @@ One line per decision: what was chosen, over what, and why.
 - 2026-11-29 A model corrects or replaces AC Transit's prediction row by row: it predicts at the same moments AC Transit did, so "beating AC Transit" can't come from choosing easier moments.
 - 2026-11-29 Train/test split by whole days, test strictly after train: predictions within a day are highly correlated, and a model in use only ever has the past.
 - 2026-11-29 The bench enforces no lookahead by re-predicting with later rows removed: a model that peeks at later AC Transit predictions for the same stop would look brilliant and be useless live.
+- 2026-11-29 Models use only single-row features, never other rows of the same trip-stop: the bench keeps only predictions made <=30 min before the real arrival, so "first row seen" would leak the answer (a leak the lookahead check can't see).
+- 2026-11-29 The bench also reports mean absolute error and accuracy with the band sized by the real time to arrival: under Caltrans' own T (from the prediction), predicting later widens the band, so the headline score can rise without the prediction getting better.
+- 2026-11-29 Boosted model = LightGBM (L1 loss) on AC Transit's error, then a per-horizon band shift fit on held-out whole trips: trees aim at the median, the shift aims at the band; reported both with and without the shift.
+- 2026-11-29 LightGBM via its native API, not the scikit-learn wrapper: one fewer dependency for the same model.

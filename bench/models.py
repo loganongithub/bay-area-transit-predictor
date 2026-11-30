@@ -53,8 +53,7 @@ class RouteHorizonBias:
     """AC Transit's prediction plus its typical error for that route and horizon.
 
     A worked example of the interface, deliberately simple. It shifts by the MEDIAN
-    error, which isn't what maximizes the Caltrans score (the band is lopsided:
-    earliness is punished more), so there is room to do better even within this idea.
+    error, which isn't what maximizes the Caltrans score (see model/shift.py).
     """
 
     def __init__(self, min_rows=200):

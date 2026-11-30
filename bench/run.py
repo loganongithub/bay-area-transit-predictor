@@ -79,7 +79,11 @@ def summary_row(bins, name):
            "accurate_%": round(100 * bins.accurate.mean(), 1),
            "early_%": round(100 * bins.early.mean(), 1),
            "late_%": round(100 * bins.late.mean(), 1),
-           "mean_error_min": round(bins.error_min.mean(), 2)}
+           "mean_error_min": round(bins.error_min.mean(), 2),
+           "abs_err_min": round(bins.error_min.abs().mean(), 2),
+           # Same band, but sized by the REAL time to arrival (A - M) instead of the prediction's
+           # own T (P - M): predicting later can't widen its own tolerance here.
+           "acc_trueT_%": round(100 * caltrans.is_accurate(bins.error_min, bins.error_min + bins.t_min).mean(), 1)}
     for h in REPORT_HORIZONS:
         row["@%dmin" % h] = round(100 * bins.accurate[bins.minute_bin == h].mean(), 1)
     return row

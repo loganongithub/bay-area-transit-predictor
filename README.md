@@ -4,11 +4,35 @@ Goal: predict AC Transit (later BART) arrival times more accurately than the
 official real-time predictions, scored with Caltrans' GTFS-RT
 prediction-accuracy definition, and publish a live public scoreboard of both.
 
-Status: **Phases 0–3 running.** The logger archives 24/7 on EC2 → S3. Every
+Status: **Phases 0–4 done.** The logger archives 24/7 on EC2 → S3. Every
 night a k3s CronJob infers actual arrivals, scores AC Transit and the timetable
 with the Caltrans metric, and loads Postgres. Email alarms cover a stopped logger
-or a missed night. **Phase 4** (our own model) has a test bench ready:
-`docs/BENCH.md`.
+or a missed night. **Phase 4** (our own model) is built and scored on a held-out day.
+Results are below; the bench is described in `docs/BENCH.md`.
+
+## Results (holiday weekend, preliminary)
+
+Trained on Nov 27–28, 2026 and tested on Nov 29, a day the model never saw. That's
+4.57 million scored prediction-minutes, the same minutes for every predictor.
+
+| predictor | Caltrans accuracy | accuracy, band from true time-to-arrival | mean abs. error | @1 min | @30 min |
+|---|---|---|---|---|---|
+| timetable | 59.2% | 60.4% | 2.85 min | 20.2% | 71.8% |
+| AC Transit (official) | 83.0% | 84.0% | 1.52 min | 97.9% | 78.8% |
+| **ours: BoostedGated** | **85.4%** | **85.5%** | **1.42 min** | **97.9%** | **86.4%** |
+
+- **Model** (`model/models.py`): LightGBM learns AC Transit's error from single-row
+  features (minutes ahead, AC's predicted lateness vs the timetable, stop number, time of
+  day, route). In each horizon bucket it hands the prediction back to AC Transit if AC
+  Transit did better on held-out training trips. That happens in the last minutes, where
+  AC Transit likely knows exactly where the bus is.
+- **The metric can be gamed.** Caltrans sizes the band by the prediction's own lead time,
+  so predicting later widens the band. Shifting predictions for the Caltrans score alone
+  matches our model on that score (85.1%) while getting worse than AC Transit by honest
+  measures (82.7% with the true lead time). So we report the true-lead accuracy and the
+  absolute error next to the Caltrans number (`model/shift.py`, `docs/MODEL-LOG.md`).
+- **Caveats:** three days, all over the Thanksgiving weekend. Ground truth is inferred
+  from GPS. Weekday validation is next.
 
 ## What's archived
 
@@ -30,6 +54,7 @@ Transit's API and 511 use different stop IDs).
 - `tools/`: laptop-side analysis helpers (below)
 - `groundtruth/`, `scoring/`, `pipeline/`: actual arrivals, Caltrans scoring, the nightly job
 - `bench/`: Phase 4 test bench (build examples, fit/score models). See `docs/BENCH.md`
+- `model/`: our predictors (band-shift analysis, LightGBM models). Results in `docs/MODEL-LOG.md`, interview prep in `docs/STUDY-SHEET.md`
 - `deploy/k8s/`: k3s manifests. See `docs/K8S-PLAN.md`
 - `tests/`: unit tests (`.venv\Scripts\python -m pytest -q tests`)
 - `DECISIONS.md`: every design decision and why

@@ -40,8 +40,8 @@ class MyModel:
 python -m bench.run --train 2026-12-01..2026-12-10 --test 2026-12-11..2026-12-14 --model mymodel:MyModel
 ```
 
-This prints accuracy (Caltrans band), early %, late % and mean error, overall and at
-1/5/10/20/30 min before arrival. It covers AC Transit, the timetable and your model,
+This prints accuracy (Caltrans band), early %, late %, mean and mean absolute error, accuracy with
+the band sized by the real time to arrival, and accuracy at 1/5/10/20/30 min before arrival. It covers AC Transit, the timetable and your model,
 all on **exactly the same minutes**.
 
 ## Rules the bench enforces
@@ -60,6 +60,8 @@ must be knowable at `made_at`.
 
 - `RouteHorizonBias` is the worked example: AC Transit's prediction plus the median
   error for that route and horizon. It's a baseline, not the project's model.
-- The Caltrans band is lopsided: early is punished more than late. Shifting by the
-  median error isn't optimal under it. What shift would be?
+- Shifting by the median error isn't what maximizes the Caltrans score: errors are
+  skewed, and a later prediction gets a wider band (its own T grows). The second effect
+  is a property of the metric, not better prediction, so also watch `abs_err_min` and
+  `acc_trueT_%` (the band sized by the real time to arrival), which it can't move.
 - Hold out whole days, and report results on days the model never saw.
