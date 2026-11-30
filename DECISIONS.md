@@ -90,4 +90,13 @@ One line per decision: what was chosen, over what, and why.
 - 2026-11-28 k3s runs without Traefik and ServiceLB: nothing is served to the internet yet, and each costs memory on a 2 GB box.
 - 2026-11-28 Images are pulled from ECR through kubelet's ecr-credential-provider using the instance role: ECR tokens expire every 12 h, so a static pull secret would silently break.
 - 2026-11-28 ECR tags are immutable and are the git commit: a tag always means the same code, and the job's recorded CODE_VERSION matches the image.
+- 2026-11-29 Alerts are heartbeat alarms (uploader snapshots per run, nightly job days loaded) where missing data counts as failure: a dead server sends nothing, so silence itself must alarm.
+- 2026-11-29 pipeline.daily takes several days and deletes each day's files after scoring: a backfill reuses the nightly job's exact image and settings and fits its 3 Gi scratch volume.
 - 2026-11-28 The DB password is generated once into SSM Parameter Store (SecureString) and the k8s Secret is built from it on the server: it never touches git or disk on the laptop, and survives a cluster rebuild.
+
+## Phase 4: model
+
+- 2026-11-29 The bench's examples are exactly the predictions the scoreboard scores (same rows, same dedup): a model's number is directly comparable to AC Transit's and the timetable's, on the same minutes.
+- 2026-11-29 A model corrects or replaces AC Transit's prediction row by row: it predicts at the same moments AC Transit did, so "beating AC Transit" can't come from choosing easier moments.
+- 2026-11-29 Train/test split by whole days, test strictly after train: predictions within a day are highly correlated, and a model in use only ever has the past.
+- 2026-11-29 The bench enforces no lookahead by re-predicting with later rows removed: a model that peeks at later AC Transit predictions for the same stop would look brilliant and be useless live.

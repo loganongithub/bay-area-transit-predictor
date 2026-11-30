@@ -4,8 +4,11 @@ Goal: predict AC Transit (later BART) arrival times more accurately than the
 official real-time predictions, scored with Caltrans' GTFS-RT
 prediction-accuracy definition, and publish a live public scoreboard of both.
 
-Status: **Phase 0 complete** (archiving 24/7 on EC2 → S3). **Phases 1–2**
-(actual arrival times, Caltrans scoring) working on sample data; validating.
+Status: **Phases 0–3 running.** The logger archives 24/7 on EC2 → S3. Every
+night a k3s CronJob infers actual arrivals, scores AC Transit and the timetable
+with the Caltrans metric, and loads Postgres. Email alarms cover a stopped logger
+or a missed night. **Phase 4** (our own model) has a test bench ready:
+`docs/BENCH.md`.
 
 ## What's archived
 
@@ -25,6 +28,9 @@ Transit's API and 511 use different stop IDs).
 - `logger/fetch_static.py`: archives static GTFS when it changes (stdlib only)
 - `deploy/`: EC2 provisioning, systemd units, S3 uploader, key loading. See `docs/DEPLOY.md`
 - `tools/`: laptop-side analysis helpers (below)
+- `groundtruth/`, `scoring/`, `pipeline/`: actual arrivals, Caltrans scoring, the nightly job
+- `bench/`: Phase 4 test bench (build examples, fit/score models). See `docs/BENCH.md`
+- `deploy/k8s/`: k3s manifests. See `docs/K8S-PLAN.md`
 - `tests/`: unit tests (`.venv\Scripts\python -m pytest -q tests`)
 - `DECISIONS.md`: every design decision and why
 
@@ -72,3 +78,13 @@ Database tests: start any throwaway Postgres and set `TEST_DATABASE_URL`
 (see `tests/test_db.py`).
 
 Server health: `powershell -ExecutionPolicy Bypass -File .\deploy\status.ps1 -Bucket logan-transit-raw-2026`
+
+## Cluster (server)
+
+```
+bash deploy/push-image.sh                    # build arm64 image, push to ECR (tag = commit)
+.\deploy\k8s-deploy.ps1                      # apply deploy/k8s/*.yaml with that image
+.\deploy\backfill.ps1 2026-12-01..2026-12-04 # score past days on the cluster
+.\deploy\alarms.ps1 -Email you@example.com   # (re)create the email alarms
+.\deploy\ssm-run.ps1 -Command "k3s kubectl -n transit get pods,jobs"
+```

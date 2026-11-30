@@ -139,24 +139,33 @@ def compute_day(day, tables=TABLES, static_zip=None, batch_rows=TU_BATCH_ROWS):
     (the daily_scores rows), computed by streaming through the day's predictions.
     """
     zp = static_zip or static_zip_for(day)
-    with zipfile.ZipFile(zp) as z:
+    arrivals, route_of = day_arrivals(day, tables, zp)
+    scores, trip_stops = score_day(tripupdates_path(day, tables), arrivals, route_of, batch_rows)
+    return {"static_zip": zp, "arrivals": arrivals, "scores": scores, "trip_stops": trip_stops}
+
+
+def day_arrivals(day, tables, static_zip):
+    """Ground truth for one day: inferred arrivals (with route_id, scheduled_time) and trip -> route."""
+    with zipfile.ZipFile(static_zip) as z:
         trips = pd.read_csv(io.BytesIO(z.read("trips.txt")), dtype=str, encoding="utf-8-sig")
         stop_times = pd.read_csv(io.BytesIO(z.read("stop_times.txt")), dtype=str, encoding="utf-8-sig",
                                  usecols=["trip_id", "stop_sequence", "stop_id", "arrival_time",
                                           "shape_dist_traveled"])
     vehicles = read_table("act_vehicles", day, tables, columns=VEHICLE_COLUMNS)
-    arrivals = infer_all(vehicles, load_shapes(zp), trips, stop_times)
+    arrivals = infer_all(vehicles, load_shapes(static_zip), trips, stop_times)
     del vehicles
     arrivals = flag_stale_trips(arrivals, stop_times)
     del stop_times
     route_of = dict(zip(trips.trip_id, trips.route_id))
     arrivals["route_id"] = arrivals.trip_id.map(route_of)
+    return arrivals, route_of
 
-    tu_path = os.path.join(tables, "act_tripupdates", day + ".parquet")
-    if not os.path.exists(tu_path):
-        raise FileNotFoundError("missing %s; run tools/extract.py on data/raw/act_tripupdates/%s" % (tu_path, day))
-    scores, trip_stops = score_day(tu_path, arrivals, route_of, batch_rows)
-    return {"static_zip": zp, "arrivals": arrivals, "scores": scores, "trip_stops": trip_stops}
+
+def tripupdates_path(day, tables):
+    p = os.path.join(tables, "act_tripupdates", day + ".parquet")
+    if not os.path.exists(p):
+        raise FileNotFoundError("missing %s; run tools/extract.py on data/raw/act_tripupdates/%s" % (p, day))
+    return p
 
 
 def summarize_scores(agg, trip_stops, name):
