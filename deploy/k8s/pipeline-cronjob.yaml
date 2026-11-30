@@ -27,6 +27,7 @@ spec:
               env:
                 - {name: S3_BUCKET, value: logan-transit-raw-2026}
                 - {name: AWS_DEFAULT_REGION, value: us-east-2}
+                - {name: METRICS_NAMESPACE, value: Transit}   # heartbeat for the "job stopped" alarm
                 - name: DATABASE_URL
                   valueFrom: {secretKeyRef: {name: transit-db, key: url}}
               resources:

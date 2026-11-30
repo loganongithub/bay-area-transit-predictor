@@ -47,3 +47,34 @@ def test_arrival_rows_keep_only_inferred_stops():
 def test_none_converts_missing_values():
     assert daily._none(np.nan) is None and daily._none(pd.NaT) is None
     assert daily._none("x") == "x" and daily._none(3) == 3
+
+
+def test_expand_days_ranges_and_singles():
+    assert daily.expand_days(["2026-11-30..2026-12-02", "2026-11-27", "2026-12-01"]) == \
+        ["2026-11-27", "2026-11-30", "2026-12-01", "2026-12-02"]
+
+
+def test_expand_days_rejects_bad_input():
+    import pytest
+    for bad in (["2026-12-02..2026-11-30"], ["2026-13-01"], ["yesterday"]):
+        with pytest.raises(ValueError):
+            daily.expand_days(bad)
+
+
+def test_remove_day_files_keeps_other_days_and_static(tmp_path):
+    keep = [tmp_path / "raw" / "act_vehicles" / "2026-11-28" / "a.pb.gz",
+            tmp_path / "tables" / "act_vehicles" / "2026-11-28.parquet",
+            tmp_path / "raw" / "static" / "act" / "2026-11-27" / "act.zip"]
+    gone = [tmp_path / "raw" / "act_vehicles" / "2026-11-27" / "a.pb.gz",
+            tmp_path / "raw" / "act_tripupdates" / "2026-11-27" / "a.pb.gz",
+            tmp_path / "tables" / "act_tripupdates" / "2026-11-27.parquet"]
+    for f in keep + gone:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(b"x")
+    daily.remove_day_files("2026-11-27", str(tmp_path))
+    assert all(f.exists() for f in keep) and not any(f.exists() for f in gone)
+
+
+def test_report_loaded_is_silent_without_namespace(monkeypatch):
+    monkeypatch.delenv("METRICS_NAMESPACE", raising=False)
+    daily.report_loaded("2026-11-28")   # must not import boto3 or touch the network

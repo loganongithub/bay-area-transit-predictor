@@ -3,6 +3,7 @@
   python -m pipeline.daily 2026-11-27                    # DATABASE_URL from env/.env
   python -m pipeline.daily 2026-11-27 --db postgresql://transit:transit@localhost:5432/transit
   python -m pipeline.daily --from-s3                     # yesterday (UTC), fetched from $S3_BUCKET
+  python -m pipeline.daily --from-s3 2026-11-23..2026-11-28   # backfill a range, one day at a time
 
 Inputs are the extracted Parquet tables (tools/extract.py) and the static GTFS zip,
 under --data-dir (default $DATA_DIR or ./data). With --from-s3 the job downloads
@@ -259,33 +260,62 @@ def prepare_from_s3(day, data_dir, bucket, region):
         extract.extract_folder(os.path.join(raw, feed, day), os.path.join(data_dir, "tables"))
 
 
-def main():
-    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("day", nargs="?", default=None, help="UTC date YYYY-MM-DD (default: yesterday)")
-    p.add_argument("--db", default=None, help="Postgres URL (default: $DATABASE_URL)")
-    p.add_argument("--data-dir", default=os.environ.get("DATA_DIR", "data"),
-                   help="holds raw/ and tables/ (default: $DATA_DIR or ./data)")
-    p.add_argument("--from-s3", action="store_true",
-                   help="download the day from $S3_BUCKET and extract it first")
-    args = p.parse_args()
-    day = args.day or yesterday_utc()
+def expand_days(args):
+    """Day arguments -> sorted list. Accepts single days and inclusive ranges A..B."""
+    from datetime import date, timedelta
+    days = set()
+    for a in args:
+        if ".." in a:
+            lo, hi = (date.fromisoformat(x) for x in a.split(".."))
+            if hi < lo:
+                raise ValueError("empty range %s" % a)
+            days.update((lo + timedelta(d)).isoformat() for d in range((hi - lo).days + 1))
+        else:
+            days.add(date.fromisoformat(a).isoformat())
+    return sorted(days)
 
-    sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "logger"))
-    from logger import load_dotenv  # noqa: E402
-    load_dotenv()
-    url = args.db or os.environ.get("DATABASE_URL")
-    if not url:
-        sys.exit("set DATABASE_URL (in .env) or pass --db")
 
-    if args.from_s3:
-        bucket = os.environ.get("S3_BUCKET")
-        if not bucket:
-            sys.exit("--from-s3 needs S3_BUCKET")
-        prepare_from_s3(day, args.data_dir, bucket, os.environ.get("AWS_DEFAULT_REGION", "us-east-2"))
+def remove_day_files(day, data_dir):
+    """Delete a day's raw snapshots and tables (keeps static schedules), so a multi-day
+    run in a small scratch volume only ever holds one day."""
+    import shutil
+    from pipeline.s3fetch import DEFAULT_FEEDS
+    for feed in DEFAULT_FEEDS:
+        shutil.rmtree(os.path.join(data_dir, "raw", feed, day), ignore_errors=True)
+        try:
+            os.remove(os.path.join(data_dir, "tables", feed, day + ".parquet"))
+        except FileNotFoundError:
+            pass
 
+
+def report_loaded(day):
+    """Heartbeat for the 'nightly job stopped' alarm: one CloudWatch datapoint per loaded day.
+
+    Only when $METRICS_NAMESPACE is set (the cluster sets it; laptop runs don't). A
+    failure here is a warning, never a failed load: the day is already in Postgres.
+    """
+    ns = os.environ.get("METRICS_NAMESPACE")
+    if not ns:
+        return
+    try:
+        import boto3
+        boto3.client("cloudwatch", region_name=os.environ.get("AWS_DEFAULT_REGION", "us-east-2")).put_metric_data(
+            Namespace=ns, MetricData=[{"MetricName": "DaysLoaded", "Value": 1, "Unit": "Count"}])
+    except Exception as e:  # noqa: BLE001
+        print("warning: could not report %s to CloudWatch: %s" % (day, e))
+
+
+def run_day(day, url, data_dir, s3=None):
+    """Fetch (optionally), score and load one day. s3 = (bucket, region) or None."""
     import psycopg
-    result = compute_day(day, os.path.join(args.data_dir, "tables"),
-                         static_zip_for(day, os.path.join(args.data_dir, "raw", "static", "act")))
+    if s3:
+        prepare_from_s3(day, data_dir, *s3)
+    try:
+        result = compute_day(day, os.path.join(data_dir, "tables"),
+                             static_zip_for(day, os.path.join(data_dir, "raw", "static", "act")))
+    finally:
+        if s3:
+            remove_day_files(day, data_dir)
     with psycopg.connect(url) as conn:
         apply_schema(conn)
         conn.commit()
@@ -295,6 +325,46 @@ def main():
     print("run %d loaded %s" % (run_id, day))
     for r in rows:
         print("  %-10s %7d minutes  %5.1f%% accurate  %4.1f%% early  %4.1f%% late  mean error %+.2f min" % r)
+    report_loaded(day)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("days", nargs="*", help="UTC dates YYYY-MM-DD or ranges A..B (default: yesterday)")
+    p.add_argument("--db", default=None, help="Postgres URL (default: $DATABASE_URL)")
+    p.add_argument("--data-dir", default=os.environ.get("DATA_DIR", "data"),
+                   help="holds raw/ and tables/ (default: $DATA_DIR or ./data)")
+    p.add_argument("--from-s3", action="store_true",
+                   help="download each day from $S3_BUCKET and extract it first (deleted after scoring)")
+    args = p.parse_args()
+    try:
+        days = expand_days(args.days) if args.days else [yesterday_utc()]
+    except ValueError as e:
+        sys.exit("bad day argument: %s" % e)
+
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "logger"))
+    from logger import load_dotenv  # noqa: E402
+    load_dotenv()
+    url = args.db or os.environ.get("DATABASE_URL")
+    if not url:
+        sys.exit("set DATABASE_URL (in .env) or pass --db")
+    s3 = None
+    if args.from_s3:
+        bucket = os.environ.get("S3_BUCKET")
+        if not bucket:
+            sys.exit("--from-s3 needs S3_BUCKET")
+        s3 = (bucket, os.environ.get("AWS_DEFAULT_REGION", "us-east-2"))
+
+    # One bad day (e.g. a gap in the archive) shouldn't stop a backfill; the exit code still says so.
+    failed = []
+    for day in days:
+        try:
+            run_day(day, url, args.data_dir, s3)
+        except Exception as e:  # noqa: BLE001
+            print("FAILED %s: %s: %s" % (day, type(e).__name__, e))
+            failed.append(day)
+    if failed:
+        sys.exit("failed days: %s" % ", ".join(failed))
 
 
 if __name__ == "__main__":
