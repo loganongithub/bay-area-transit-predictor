@@ -7,6 +7,7 @@ import sys
 
 import numpy as np
 import pandas as pd
+import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from pipeline import daily  # noqa: E402
@@ -78,3 +79,29 @@ def test_remove_day_files_keeps_other_days_and_static(tmp_path):
 def test_report_loaded_is_silent_without_namespace(monkeypatch):
     monkeypatch.delenv("METRICS_NAMESPACE", raising=False)
     daily.report_loaded("2026-11-28")   # must not import boto3 or touch the network
+
+
+def test_connect_retries_until_the_database_answers(monkeypatch):
+    import psycopg
+    calls, waits = [], []
+
+    def flaky(url):
+        calls.append(url)
+        if len(calls) < 3:
+            raise psycopg.OperationalError("failed to resolve host 'postgres'")
+        return "conn"
+
+    monkeypatch.setattr(psycopg, "connect", flaky)
+    assert daily.connect_with_retry("u", sleep=waits.append) == "conn"
+    assert len(calls) == 3 and waits == [15, 15]
+
+
+def test_connect_gives_up_after_the_last_attempt(monkeypatch):
+    import psycopg
+
+    def down(url):
+        raise psycopg.OperationalError("down")
+
+    monkeypatch.setattr(psycopg, "connect", down)
+    with pytest.raises(psycopg.OperationalError):
+        daily.connect_with_retry("u", attempts=3, sleep=lambda s: None)

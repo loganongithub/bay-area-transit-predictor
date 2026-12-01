@@ -314,9 +314,25 @@ def report_loaded(day):
         print("warning: could not report %s to CloudWatch: %s" % (day, e))
 
 
+def connect_with_retry(url, attempts=8, wait_s=15, sleep=None):
+    """Connect to Postgres, retrying for ~2 min. On the small server the cluster's DNS can
+    restart while a big day is being computed; failing here would throw that work away."""
+    import time
+
+    import psycopg
+    sleep = sleep or time.sleep
+    for i in range(attempts):
+        try:
+            return psycopg.connect(url)
+        except psycopg.OperationalError as e:
+            if i == attempts - 1:
+                raise
+            print("database not reachable (%s); retrying in %d s" % (str(e).strip(), wait_s))
+            sleep(wait_s)
+
+
 def run_day(day, url, data_dir, s3=None):
     """Fetch (optionally), score and load one day. s3 = (bucket, region) or None."""
-    import psycopg
     if s3:
         prepare_from_s3(day, data_dir, *s3)
     try:
@@ -325,7 +341,7 @@ def run_day(day, url, data_dir, s3=None):
     finally:
         if s3:
             remove_day_files(day, data_dir)
-    with psycopg.connect(url) as conn:
+    with connect_with_retry(url) as conn:
         apply_schema(conn)
         conn.commit()
         run_id = load_day(conn, day, result)
