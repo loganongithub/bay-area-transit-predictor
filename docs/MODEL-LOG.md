@@ -7,6 +7,23 @@ Columns:
 - **true-T**: the same band, sized by the real time to arrival.
 - **MAE**: mean absolute error, in minutes.
 
+## 2026-12-01: first weekday. Train 11-27..11-29 (holiday) → test Mon 11-30 (5,384,657 minutes)
+
+| predictor | Caltrans | true-T | MAE | early | late | @1 | @5 | @10 | @20 | @30 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| timetable | 57.5 | 58.7 | 2.85 | 4.8 | 37.8 | 19.8 | 44.7 | 55.9 | 65.3 | 69.8 |
+| AC Transit | 78.5 | 80.7 | 1.68 | 1.9 | 19.6 | 97.8 | 87.2 | 80.6 | 73.3 | 71.6 |
+| RouteHorizonBias (median shift) | 83.3 | 84.3 | 1.51 | 2.9 | 13.8 | 98.6 | 90.4 | 85.6 | 81.2 | 74.5 |
+| BandShift (Caltrans-optimal shift) | 84.5 | 83.6 | 1.49 | 3.5 | 12.0 | 97.1 | 91.6 | 86.2 | 82.5 | 75.8 |
+| Boosted | 84.3 | 85.1 | 1.44 | 2.6 | 13.2 | 97.8 | 89.6 | 85.0 | 80.5 | 79.8 |
+| **BoostedGated** (chosen as headline before this test) | 83.8 | 85.0 | 1.45 | 2.6 | 13.6 | 97.8 | 89.3 | 84.7 | 80.4 | 79.9 |
+
+Takeaways:
+- **The gain holds on a weekday, and it's bigger.** AC Transit is worse on a weekday (78.5% vs 83.0%) and runs later (+1.12 min). The model trained only on holiday data still cuts the error by 14% (1.68 → 1.45 min).
+- **A simple median shift gets most of the way.** RouteHorizonBias reaches 84.3% true-T. The trees add +0.7 true-T, a smaller error, and most of the 30-minute gain (79.9 vs 74.5).
+- **The gate didn't matter here.** Plain Boosted is slightly better (85.1 vs 85.0). BoostedGated stays the headline because it was picked before this test. Switching after seeing the test result would be tuning on the test day.
+- **The band shift again scores higher on Caltrans than on true-T** (84.5 vs 83.6), the same gaming pattern.
+
 ## 2026-11-29: train 11-27 (partial) + 11-28 → test 11-29 (4,566,585 minutes)
 
 | predictor | Caltrans | true-T | MAE | early | late | @1 | @5 | @10 | @20 | @30 |
@@ -32,6 +49,7 @@ from the band widening as T grows, not from better prediction.
 
 ## Next ideas
 
-- Weekday days (Dec 1+): retrain, and check the gain holds outside the holiday.
+- Train on weekdays too (Dec 1+), and test on a full week, not one day.
+- Cut the extra "too early" misses (1.9% → 2.6% on the weekday).
 - Features from the vehicle feed known at made_at (distance to the stop, recent speed): the likely way to beat AC Transit in the last minutes.
 - Per-route results: where does the model help or hurt?

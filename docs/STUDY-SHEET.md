@@ -55,14 +55,17 @@ A model that only games the band improves the first number but not those two.
 8. Why are the gate and the band shift learned on held-out trips, not the trees' own training rows? (The trees fit their own rows too well, so the leftover errors there look smaller than they will on new data.)
 9. Why hold out whole trips, not random rows? (Rows of one trip are near-duplicates 30 s apart. Random rows would put copies on both sides.)
 10. Why does the tree model lose to AC Transit in the last couple of minutes but win far out? (Close in, AC Transit likely knows where the bus is right now, which my per-row features don't. Far out, its systematic lateness is learnable from route, time of day and schedule. That's why the gated model hands the close range back to AC Transit.)
-11. What's the main weakness? (Three days, all over the Thanksgiving weekend: light traffic, unusual schedules. Weekday validation is the next step.)
+11. What's the main weakness? (Little data: trained on 3 holiday days, tested on 1 holiday day and 1 weekday. "Too early" misses rise a little, 1.9% → 2.6% on the weekday, and those are the ones that make a rider miss the bus.)
+15. Did it hold on a weekday? (Yes, and better: trained only on the holiday weekend and tested on Monday Nov 30, Caltrans accuracy went 78.5% → 83.8%, true-lead 80.7% → 85.0%, average error 1.68 → 1.45 min, 14% less.)
+16. How much is the ML actually adding over something simple? (Honestly, most of the gain is correcting AC Transit's lateness. A per-route median shift gets 84.3% true-lead on the weekday. The trees add about 0.7 points, slightly lower error, and most of the improvement at 30 min out.)
+17. On the weekday, plain Boosted beat BoostedGated slightly. Why keep reporting the gated one? (I chose it before seeing the weekday. Picking the winner after looking at the test day is tuning on the test set and makes the number optimistic.)
 12. Why k3s on one EC2 instance and not EKS? (Cost: EKS's control plane alone is about $73 a month. One small instance covers a daily batch job.)
 13. How do you know the nightly job ran? (It puts a DaysLoaded metric. A CloudWatch alarm treats a missing value as breaching and emails me via SNS.)
 14. Why is the image tag the git commit, and why immutable? (You always know what code ran, and you can roll back.)
 
 ## Honest limits (say these before they're asked)
 
-- Only holiday-weekend data so far (Nov 27–29, 2026). The 27th starts mid-day.
+- Little data: trained on Nov 27–29 (holiday weekend; the 27th starts mid-day), tested on Nov 29 and on one weekday, Nov 30.
 - The ground truth is inferred from GPS. It hasn't been checked against a person standing at the stop yet (the ride-along is planned).
 - One-minute bins instead of Caltrans' overlapping two-minute windows (documented in DECISIONS.md).
-- Not yet compared with Caltrans' own published AC Transit numbers on weekdays.
+- One weekday so far; a full week of weekdays is the next test.
