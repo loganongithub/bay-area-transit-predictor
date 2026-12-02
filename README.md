@@ -16,7 +16,12 @@ Every predictor is scored on the same prediction-minutes, on a day the model nev
 "True-lead accuracy" uses Caltrans' band but sizes it by the real time to arrival,
 which can't be gamed (see below).
 
-**First weekday: trained on Nov 27–29, 2026, tested on Monday Nov 30** (5.38M prediction-minutes)
+Days are **UTC days**, as the data is stored: each one runs 4 pm to 4 pm Pacific.
+So the training days below start on Thanksgiving afternoon (Thu Nov 26) and end
+Sunday Nov 29 at 4 pm Pacific.
+
+**Mostly weekday: trained on UTC Nov 27–29, 2026, tested on UTC Nov 30 = Sun 4 pm → Mon 4 pm Pacific**
+(5.38M prediction-minutes; includes Sunday evening, not Monday's evening rush)
 
 | predictor | Caltrans accuracy | true-lead accuracy | mean abs. error | late | early | @1 min | @30 min |
 |---|---|---|---|---|---|---|---|
@@ -24,7 +29,7 @@ which can't be gamed (see below).
 | AC Transit (official) | 78.5% | 80.7% | 1.68 min | 19.6% | 1.9% | 97.8% | 71.6% |
 | **ours: BoostedGated** | **83.8%** | **85.0%** | **1.45 min** | **13.6%** | 2.6% | **97.8%** | **79.9%** |
 
-**Holiday: trained on Nov 27–28, tested on Sunday Nov 29** (4.57M prediction-minutes)
+**Holiday weekend: trained on UTC Nov 27–28, tested on UTC Nov 29 = Sat 4 pm → Sun 4 pm Pacific** (4.57M prediction-minutes)
 
 | predictor | Caltrans accuracy | true-lead accuracy | mean abs. error | @1 min | @30 min |
 |---|---|---|---|---|---|
@@ -43,11 +48,12 @@ which can't be gamed (see below).
   measures (82.7% with the true lead time). So we report the true-lead accuracy and the
   absolute error next to the Caltrans number (`model/shift.py`, `docs/MODEL-LOG.md`).
 - **Most of the gain is a lateness correction.** AC Transit's predictions run late (+1.1
-  min on the weekday). A per-route, per-horizon median shift (`RouteHorizonBias`) already
+  min on the Nov 30 test day). A per-route, per-horizon median shift (`RouteHorizonBias`) already
   gets to 84.3% true-lead accuracy; the trees add about 0.7 points and 0.06 min of error on
   top, mostly far from the stop. Full table: `docs/MODEL-LOG.md`.
 - **The cost:** "too early" (the rider can miss the bus) rises a little: 1.9% → 2.6%.
-- **Caveats:** one weekday so far, after training only on a holiday weekend. Ground truth
+- **Caveats:** one mostly-weekday test day so far (Sunday evening + Monday to 4 pm), after
+  training only on the holiday weekend. Ground truth
   is inferred from GPS, not yet checked by hand.
 
 ## What's archived
