@@ -7,7 +7,7 @@ prediction-accuracy definition, and publish a live public scoreboard of both.
 Status: **Phases 0–4 done.** The logger archives 24/7 on EC2 → S3. Every
 night a k3s CronJob infers actual arrivals, scores AC Transit and the timetable
 with the Caltrans metric, and loads Postgres. Email alarms cover a stopped logger
-or a missed night. **Phase 4** (our own model) is built and scored on a held-out day.
+or a missed night. **Phase 4** (our own model) is built and scored on held-out days, including two full weekdays.
 Results are below; the bench is described in `docs/BENCH.md`.
 
 ## Results
@@ -17,10 +17,23 @@ Every predictor is scored on the same prediction-minutes, on a day the model nev
 which can't be gamed (see below).
 
 Days are **UTC days**, as the data is stored: each one runs 4 pm to 4 pm Pacific.
-So the training days below start on Thanksgiving afternoon (Thu Nov 26) and end
-Sunday Nov 29 at 4 pm Pacific.
+Training always starts on Thanksgiving afternoon (Thu Nov 26).
 
-**Mostly weekday: trained on UTC Nov 27–29, 2026, tested on UTC Nov 30 = Sun 4 pm → Mon 4 pm Pacific**
+**Full weekdays: trained on UTC Nov 27 – Dec 2, 2026, tested separately on UTC Dec 3 (Wed 4 pm → Thu 4 pm Pacific)
+and Dec 4 (Thu 4 pm → Fri 4 pm)** (5.74M and 5.58M prediction-minutes). The design and the headline model were fixed before the run.
+
+| predictor | test day | Caltrans accuracy | true-lead accuracy | mean abs. error | late | early | @1 min | @30 min |
+|---|---|---|---|---|---|---|---|---|
+| timetable | Dec 3 | 51.7% | 53.0% | 3.87 min | 44.4% | 3.9% | 17.2% | 63.6% |
+| | Dec 4 | 51.4% | 52.7% | 3.53 min | 44.5% | 4.1% | 16.8% | 63.7% |
+| AC Transit (official) | Dec 3 | 73.7% | 76.6% | 1.90 min | 25.3% | 1.0% | 97.8% | 63.8% |
+| | Dec 4 | 72.9% | 75.9% | 1.90 min | 26.2% | 0.9% | 97.7% | 63.2% |
+| **ours: BoostedGated** | Dec 3 | **84.6%** | **85.8%** | **1.45 min** | **12.9%** | 2.5% | 97.7% | **76.9%** |
+| | Dec 4 | **84.4%** | **85.6%** | **1.44 min** | **13.4%** | 2.2% | 97.7% | **76.7%** |
+
+Earlier tests, trained only on the holiday weekend (UTC Nov 27–29):
+
+**Mostly weekday: tested on UTC Nov 30 = Sun 4 pm → Mon 4 pm Pacific**
 (5.38M prediction-minutes; includes Sunday evening, not Monday's evening rush)
 
 | predictor | Caltrans accuracy | true-lead accuracy | mean abs. error | late | early | @1 min | @30 min |
@@ -29,7 +42,7 @@ Sunday Nov 29 at 4 pm Pacific.
 | AC Transit (official) | 78.5% | 80.7% | 1.68 min | 19.6% | 1.9% | 97.8% | 71.6% |
 | **ours: BoostedGated** | **83.8%** | **85.0%** | **1.45 min** | **13.6%** | 2.6% | **97.8%** | **79.9%** |
 
-**Holiday weekend: trained on UTC Nov 27–28, tested on UTC Nov 29 = Sat 4 pm → Sun 4 pm Pacific** (4.57M prediction-minutes)
+**Holiday weekend: trained on UTC Nov 27–28 only, tested on UTC Nov 29 = Sat 4 pm → Sun 4 pm Pacific** (4.57M prediction-minutes)
 
 | predictor | Caltrans accuracy | true-lead accuracy | mean abs. error | @1 min | @30 min |
 |---|---|---|---|---|---|
@@ -40,21 +53,23 @@ Sunday Nov 29 at 4 pm Pacific.
 - **Model** (`model/models.py`): LightGBM learns AC Transit's error from single-row
   features (minutes ahead, AC's predicted lateness vs the timetable, stop number, time of
   day, route). In each horizon bucket it hands the prediction back to AC Transit if AC
-  Transit did better on held-out training trips. That happens in the last minutes, where
-  AC Transit likely knows exactly where the bus is.
+  Transit did better on held-out training trips. On the holiday weekend that was the last
+  minutes. With weekday training data the plain trees beat AC Transit there too, so on Dec 3–4
+  the gate cost a little (Caltrans 85.2% vs 84.6% for ungated `Boosted`, same true-lead).
+  BoostedGated stays the headline because it was chosen before the test.
 - **The metric can be gamed.** Caltrans sizes the band by the prediction's own lead time,
   so predicting later widens the band. Shifting predictions for the Caltrans score alone
-  matches our model on that score (85.1%) while getting worse than AC Transit by honest
-  measures (82.7% with the true lead time). So we report the true-lead accuracy and the
-  absolute error next to the Caltrans number (`model/shift.py`, `docs/MODEL-LOG.md`).
-- **Most of the gain is a lateness correction.** AC Transit's predictions run late (+1.1
-  min on the Nov 30 test day). A per-route, per-horizon median shift (`RouteHorizonBias`) already
-  gets to 84.3% true-lead accuracy; the trees add about 0.7 points and 0.06 min of error on
-  top, mostly far from the stop. Full table: `docs/MODEL-LOG.md`.
-- **The cost:** "too early" (the rider can miss the bus) rises a little: 1.9% → 2.6%.
-- **Caveats:** one mostly-weekday test day so far (Sunday evening + Monday to 4 pm), after
-  training only on the holiday weekend. Ground truth
-  is inferred from GPS, not yet checked by hand.
+  scores higher than our model on Dec 3 (84.9% vs 84.6%) while being worse by honest
+  measures (true-lead 83.5% vs 85.8%, error 1.52 vs 1.45 min). So we report the true-lead
+  accuracy and the absolute error next to the Caltrans number (`model/shift.py`, `docs/MODEL-LOG.md`).
+- **Most of the gain is a lateness correction.** On weekdays AC Transit's predictions run
+  about 1.6 min late on average. A per-route, per-horizon median shift (`RouteHorizonBias`)
+  already gets to 84.0–84.3% true-lead accuracy; the trees add about 1.5 points, 0.08 min
+  less error, and about 5 points at 30 min out. Full tables: `docs/MODEL-LOG.md`.
+- **The cost:** "too early" (the rider can miss the bus) more than doubles on weekdays:
+  about 1% → 2.2–2.5%.
+- **Caveats:** two adjacent weekdays from one week, one training set; a later full week is
+  the next test. Ground truth is inferred from GPS, not yet checked by hand.
 
 ## What's archived
 

@@ -54,19 +54,19 @@ A model that only games the band improves the first number but not those two.
 7. Why L1 loss (median) rather than L2 (mean)? (Errors have a long late tail. The mean gets dragged by rare very late buses.)
 8. Why are the gate and the band shift learned on held-out trips, not the trees' own training rows? (The trees fit their own rows too well, so the leftover errors there look smaller than they will on new data.)
 9. Why hold out whole trips, not random rows? (Rows of one trip are near-duplicates 30 s apart. Random rows would put copies on both sides.)
-10. Why does the tree model lose to AC Transit in the last couple of minutes but win far out? (Close in, AC Transit likely knows where the bus is right now, which my per-row features don't. Far out, its systematic lateness is learnable from route, time of day and schedule. That's why the gated model hands the close range back to AC Transit.)
-11. What's the main weakness? (Little data: trained on 3 holiday-weekend days, tested on 1 holiday-weekend day and 1 mostly-weekday day (Sunday evening + Monday to 4 pm). "Too early" misses rise a little, 1.9% → 2.6% on that test day, and those are the ones that make a rider miss the bus.)
-15. Did it hold on a weekday? (On one mostly-weekday day so far, yes: trained only on the holiday weekend and tested on UTC day Nov 30, which is Sunday 4 pm to Monday 4 pm Pacific. Caltrans accuracy went 78.5% → 83.8%, true-lead 80.7% → 85.0%, average error 1.68 → 1.45 min, 14% less.)
-16. How much is the ML actually adding over something simple? (Honestly, most of the gain is correcting AC Transit's lateness. A per-route median shift gets 84.3% true-lead on the Nov 30 test day. The trees add about 0.7 points, slightly lower error, and most of the improvement at 30 min out.)
-17. On the Nov 30 test day, plain Boosted beat BoostedGated slightly. Why keep reporting the gated one? (I chose it before seeing that day. Picking the winner after looking at the test day is tuning on the test set and makes the number optimistic.)
+10. Why does the tree model lose to AC Transit in the last couple of minutes but win far out? (Close in, AC Transit likely knows where the bus is right now, which my per-row features don't. Far out, its systematic lateness is learnable from route, time of day and schedule. That's why the gated model hands the close range back to AC Transit. Update: once weekdays were in the training data, plain Boosted beat AC Transit at 1 min too (98.4% vs 97.8% on Dec 3), so the gate now costs a little.)
+11. What's the main weakness? ("Too early" misses, the ones that make a rider miss the bus, more than double on weekdays: about 1% → 2.2–2.5%. And limited data: two adjacent weekdays from one week, one training set.)
+15. Did it hold on weekdays? (Yes. Trained on UTC Nov 27 – Dec 2 and tested separately on two full weekdays, UTC Dec 3 and Dec 4. True-lead accuracy went 76.6% → 85.8% and 75.9% → 85.6%; average error 1.90 → 1.45 and 1.90 → 1.44 min, 24% less. AC Transit is weaker on weekdays: it runs about 1.6 min late.)
+16. How much is the ML actually adding over something simple? (Honestly, most of the gain is correcting AC Transit's lateness. A per-route median shift gets 84.0–84.3% true-lead on Dec 3–4. The trees add about 1.5 points, 0.08 min less error, and about 5 points at 30 min out.)
+17. Plain Boosted beat BoostedGated slightly on Nov 30 and Dec 3–4. Why keep reporting the gated one? (I chose it before seeing those days. Picking the winner after looking at the test days is tuning on the test set and makes the number optimistic. I can switch for the *next* test, chosen in advance from these results.)
 12. Why k3s on one EC2 instance and not EKS? (Cost: EKS's control plane alone is about $73 a month. One small instance covers a daily batch job.)
 13. How do you know the nightly job ran? (It puts a DaysLoaded metric. A CloudWatch alarm treats a missing value as breaching and emails me via SNS.)
 14. Why is the image tag the git commit, and why immutable? (You always know what code ran, and you can roll back.)
 
 ## Honest limits (say these before they're asked)
 
-- Little data: trained on UTC days Nov 27–29 (Thanksgiving afternoon to Sunday 4 pm Pacific; the 27th is partial), tested on UTC Nov 29 (Sat 4 pm → Sun 4 pm) and UTC Nov 30 (Sun 4 pm → Mon 4 pm).
-- Days are UTC days, 4 pm to 4 pm Pacific. So my "weekday" test includes Sunday evening and misses Monday's evening rush. UTC Dec 1–4 are the first fully weekday days.
+- Little data: the weekday result is two adjacent days (UTC Dec 3 and Dec 4) from one week, with one training set (UTC Nov 27 – Dec 2, which includes the Thanksgiving weekend). Earlier tests: UTC Nov 29 and Nov 30, trained on the holiday weekend only.
+- Days are UTC days, 4 pm to 4 pm Pacific. So the earlier "weekday" test (Nov 30) includes Sunday evening and misses Monday's evening rush. Dec 3 and Dec 4 are full weekdays.
 - The ground truth is inferred from GPS. It hasn't been checked against a person standing at the stop yet (the ride-along is planned).
 - One-minute bins instead of Caltrans' overlapping two-minute windows (documented in DECISIONS.md).
-- One mostly-weekday test day so far; a full week of weekdays is the next test. Weekdays vary: AC Transit scored 74.7% on UTC Dec 1 vs 78.5% on Nov 30.
+- No week-to-week variation yet; a later full week is the next test. AC Transit itself varies by day (71.3–74.7% Caltrans on UTC Dec 1–4).

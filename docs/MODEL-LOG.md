@@ -4,12 +4,44 @@ One entry per idea. All results are on held-out days, with every predictor score
 
 Days are UTC days (how the data is stored), so each runs 4 pm → 4 pm Pacific:
 11-27 starts Thanksgiving afternoon (Thu 11-26, partial), 11-28 = Fri→Sat, 11-29 = Sat→Sun,
-11-30 = Sun→Mon, 12-01 = Mon→Tue.
+11-30 = Sun→Mon, 12-01 = Mon→Tue, 12-02 = Tue→Wed, 12-03 = Wed→Thu, 12-04 = Thu→Fri.
 
 Columns:
 - **Caltrans**: the official score.
 - **true-T**: the same band, sized by the real time to arrival.
 - **MAE**: mean absolute error, in minutes.
+
+## 2026-12-07: full weekdays. Train 11-27..12-02 → test 12-03 (Wed 4 pm → Thu 4 pm) and 12-04 (Thu 4 pm → Fri 4 pm), each separately
+
+Design fixed before running: one training set (6 days, 57.9M rows, incl. the holiday weekend and 3 weekday-ish days), two
+fully weekday test days scored separately, BoostedGated as the headline. 12-03: 5,737,231 minutes; 12-04: 5,580,905.
+
+| predictor | test day | Caltrans | true-T | MAE | early | late | @1 | @5 | @10 | @20 | @30 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| timetable | 12-03 | 51.7 | 53.0 | 3.87 | 3.9 | 44.4 | 17.2 | 39.5 | 50.0 | 59.2 | 63.6 |
+| | 12-04 | 51.4 | 52.7 | 3.53 | 4.1 | 44.5 | 16.8 | 38.8 | 49.5 | 59.1 | 63.7 |
+| AC Transit | 12-03 | 73.7 | 76.6 | 1.90 | 1.0 | 25.3 | 97.8 | 85.4 | 76.9 | 67.0 | 63.8 |
+| | 12-04 | 72.9 | 75.9 | 1.90 | 0.9 | 26.2 | 97.7 | 84.8 | 76.0 | 66.0 | 63.2 |
+| RouteHorizonBias (median shift) | 12-03 | 83.5 | 84.3 | 1.53 | 2.4 | 14.1 | 98.9 | 90.8 | 86.4 | 81.7 | 72.2 |
+| | 12-04 | 83.1 | 84.0 | 1.53 | 2.3 | 14.7 | 98.8 | 90.7 | 85.9 | 81.3 | 71.8 |
+| BandShift (Caltrans-optimal shift) | 12-03 | 84.9 | 83.5 | 1.52 | 3.1 | 11.9 | 96.9 | 91.7 | 86.7 | 83.0 | 74.9 |
+| | 12-04 | 84.6 | 83.2 | 1.52 | 3.0 | 12.4 | 96.9 | 91.6 | 86.4 | 82.5 | 74.6 |
+| Boosted | 12-03 | 85.2 | 85.8 | 1.44 | 2.4 | 12.4 | 98.4 | 90.7 | 86.7 | 81.9 | 76.9 |
+| | 12-04 | 85.0 | 85.7 | 1.43 | 2.3 | 12.8 | 98.3 | 90.6 | 86.4 | 81.7 | 76.8 |
+| **BoostedGated** (headline, chosen in advance) | 12-03 | 84.6 | 85.8 | 1.45 | 2.5 | 12.9 | 97.7 | 90.6 | 86.6 | 81.8 | 76.9 |
+| | 12-04 | 84.4 | 85.6 | 1.44 | 2.2 | 13.4 | 97.7 | 90.5 | 86.3 | 81.6 | 76.7 |
+
+Takeaways:
+- **The gain holds on full weekdays and is larger.** AC Transit is weaker on weekdays (73–74% Caltrans, 25–26% late).
+  BoostedGated: true-T 76.6 → 85.8 and 75.9 → 85.6; MAE 1.90 → 1.45 and 1.90 → 1.44 (−24%). The two days agree closely.
+- **The trees add more over the median shift now:** +1.5 true-T, −0.08 min MAE, +4.7 at 30 min (vs +0.7 true-T on 11-30).
+- **The gate now costs a little.** With weekday training data, plain Boosted beats AC Transit even at 1 min (98.4 vs 97.8),
+  so handing the last minutes back to AC Transit loses Caltrans points (84.6 vs 85.2; true-T equal). BoostedGated stays the
+  headline for this test because it was chosen first. Choosing the headline for the next test from these days is fair.
+- **Gaming again:** BandShift has a higher Caltrans score than BoostedGated (84.9 vs 84.6) but lower true-T (83.5 vs 85.8)
+  and higher MAE.
+- **"Too early" misses more than double:** 1.0 → 2.5 and 0.9 → 2.2. Still the main weakness.
+- Limits: two adjacent days, one training set, no week-to-week variation yet.
 
 ## 2026-12-01: first (mostly) weekday. Train 11-27..11-29 (holiday) → test 11-30 = Sun 4 pm → Mon 4 pm Pacific (5,384,657 minutes)
 
@@ -53,7 +85,7 @@ from the band widening as T grows, not from better prediction.
 
 ## Next ideas
 
-- Train on weekdays too (UTC 12-01..12-04 are fully weekday), and test on a full week, not one day. Weekdays vary: on UTC 12-01 AC Transit scored 74.7% (buses ran later vs schedule, per GPS).
-- Cut the extra "too early" misses (1.9% → 2.6% on the 11-30 test day).
+- Test on a full later week (e.g. UTC 12-07..12-11 + weekend) to see week-to-week variation. Pick that test's headline model in advance from the 12-03/12-04 results.
+- Cut the extra "too early" misses (about 1% → 2.2–2.5% on the 12-03/12-04 weekdays).
 - Features from the vehicle feed known at made_at (distance to the stop, recent speed): the likely way to beat AC Transit in the last minutes.
 - Per-route results: where does the model help or hurt?
