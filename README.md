@@ -2,7 +2,7 @@
 
 Goal: predict AC Transit (later BART) arrival times more accurately than the
 official real-time predictions, scored with Caltrans' GTFS-RT
-prediction-accuracy definition, and publish a live public scoreboard of both.
+prediction-accuracy definition. A live public scoreboard of both is planned (Phase 5).
 
 Status: **Phases 0–4 done.** The logger archives 24/7 on EC2 → S3. Every
 night a k3s CronJob infers actual arrivals, scores AC Transit and the timetable
@@ -91,7 +91,7 @@ Transit's API and 511 use different stop IDs).
 - `tools/`: laptop-side analysis helpers (below)
 - `groundtruth/`, `scoring/`, `pipeline/`: actual arrivals, Caltrans scoring, the nightly job
 - `bench/`: Phase 4 test bench (build examples, fit/score models). See `docs/BENCH.md`
-- `model/`: our predictors (band-shift analysis, LightGBM models). Results in `docs/MODEL-LOG.md`, interview prep in `docs/STUDY-SHEET.md`
+- `model/`: our predictors (band-shift analysis, LightGBM models, per-route / per-horizon breakdown). Results in `docs/MODEL-LOG.md`, interview prep in `docs/STUDY-SHEET.md`
 - `deploy/k8s/`: k3s manifests. See `docs/K8S-PLAN.md`
 - `tests/`: unit tests (`.venv\Scripts\python -m pytest -q tests`)
 - `DECISIONS.md`: every design decision and why

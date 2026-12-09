@@ -11,6 +11,35 @@ Columns:
 - **true-T**: the same band, sized by the real time to arrival.
 - **MAE**: mean absolute error, in minutes.
 
+## 2026-12-08: where BoostedGated helps and hurts (same split as below; `python -m model.breakdown --train 2026-11-27..2026-12-02 --test 2026-12-03 2026-12-04`)
+
+By route (12-03 / 12-04):
+- True-T improves on every route with ≥20k minutes (55 / 56 routes): at least +2.7 / +3.1 points, median +9.0 / +9.1.
+- The model is worse than AC Transit on 10 / 13 small routes, 0.2% / 0.5% of minutes.
+- The largest gains (+14 to +20) are where AC Transit is worst: routes 70, 72, 72L, 28, 210, 34, 76 (route 70: 63–68% → 83–84%).
+
+By minute before the real arrival (12-03; 12-04 within about 1 point):
+
+| min | early AC → model | late AC → model | true-T AC → model |
+|---|---|---|---|
+| 1 | 0.4 → 0.4 | 1.9 → 1.9 | 97.5 → 97.5 |
+| 2 | 0.7 → 1.7 | 8.1 → 8.1 | 96.5 → 95.1 |
+| 3 | 0.9 → 2.2 | 10.2 → 10.2 | 94.3 → 91.2 |
+| 5 | 1.1 → 3.0 | 13.5 → 6.4 | 90.4 → 91.3 |
+| 10 | 1.2 → 3.7 | 21.9 → 9.7 | 80.9 → 87.6 |
+| 15 | 1.1 → 3.6 | 28.1 → 12.7 | 73.6 → 84.7 |
+| 20 | 1.0 → 3.0 | 32.0 → 15.3 | 69.1 → 82.6 |
+| 30 | 0.8 → 0.1 | 35.5 → 23.0 | 65.1 → 78.1 |
+
+Takeaways:
+- **The extra "too early" misses peak 10–15 min out**, not near the stop: only ~14% are made ≤5 min before arrival.
+  About two-thirds were not early under AC Transit (the correction created them); the median one is 3.5 min early.
+- **The model loses 2–3 min out** (true-T −1.4 and −3.1). The gate and the correction use the *predicted* lead
+  (P − M), but these bins are by the *real* one (A − M). A bus AC Transit put ~6 min away that arrived in 2 still gets
+  the lateness correction, pushing it further from the truth. Hence late is unchanged there and only early grows.
+- Idea (not tried): aim the correction below the median (e.g. a 40th-percentile quantile loss) in the 5–20 min range
+  to trade a little lateness for fewer early misses. Choose it before the full-week test, not on it.
+
 ## 2026-12-07: full weekdays. Train 11-27..12-02 → test 12-03 (Wed 4 pm → Thu 4 pm) and 12-04 (Thu 4 pm → Fri 4 pm), each separately
 
 Design fixed before running: one training set (6 days, 57.9M rows, incl. the holiday weekend and 3 weekday-ish days), two
