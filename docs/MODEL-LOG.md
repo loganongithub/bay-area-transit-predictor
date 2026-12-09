@@ -11,6 +11,17 @@ Columns:
 - **true-T**: the same band, sized by the real time to arrival.
 - **MAE**: mean absolute error, in minutes.
 
+## 2026-12-09: PLAN for the full-week test (written before the test data was scored)
+
+- **Train:** UTC 11-27..12-06. **Test:** UTC 12-07..12-13 (Sun 12-06 4 pm → Sun 12-13 4 pm Pacific, one full week),
+  each day reported separately, plus the whole week pooled.
+- **Headline: `Boosted`** (no gate). Chosen from the 12-03/12-04 results, where it matched BoostedGated on true-T and
+  beat it on Caltrans (85.2 vs 84.6) and at 1 min (98.4 vs 97.8). Headline numbers: true-T and MAE vs AC Transit,
+  per day (the range across the 7 days) and pooled.
+- **Also reported, not headline:** timetable, AC Transit, RouteHorizonBias, BandShift, BoostedGated.
+- Any new model (e.g. a below-median correction for early misses) is reported as exploratory on this week unless
+  it is committed before the 12-13 data is scored (00:40 UTC 12-14).
+
 ## 2026-12-08: where BoostedGated helps and hurts (same split as below; `python -m model.breakdown --train 2026-11-27..2026-12-02 --test 2026-12-03 2026-12-04`)
 
 By route (12-03 / 12-04):
